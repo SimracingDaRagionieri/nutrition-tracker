@@ -55,17 +55,23 @@ jobs:
           cp app/build/outputs/apk/release/*.apk out/NutriTrack-release.apk
           ls -la out
 
+      # continue-on-error: se la quota artifact dell'account è piena la build non fallisce,
+      # l'APK resta comunque disponibile nella Release "latest".
       - name: Upload debug APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: NutriTrack-debug
           path: out/NutriTrack-debug.apk
+          retention-days: 7
 
       - name: Upload release APK
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: NutriTrack-release
           path: out/NutriTrack-release.apk
+          retention-days: 7
 
       # Pubblica l'APK anche come GitHub Release "latest": link stabile da aprire dal telefono.
       - name: Publish "latest" release
