@@ -1,0 +1,49 @@
+package com.nutritrack.app.notifications
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.nutritrack.app.NutriApp
+import com.nutritrack.app.domain.model.MealSlot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/**
+ * Riceve la sveglia esatta di un pasto. Prima di notificare controlla in Room se per quella
+ * fascia è già stato registrato qualcosa oggi: in tal caso il promemoria viene silenziato.
+ * In ogni caso ripianifica la sveglia per il giorno successivo.
+ */
+class ReminderReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_MEAL) return
+        val slot = intent.getStringExtra(EXTRA_SLOT)?.let { s -> MealSlot.entries.firstOrNull { it.name == s } } ?: return
+        val pending = goAsync()
+        val container = (context.applicationContext as NutriApp).container
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val today = LocalDate.now()
+                val alreadyLogged = container.diaryRepository.hasEntries(today, slot)
+                if (!alreadyLogged) {
+                    val summary = container.dailySummary(today).first()
+                    val remaining = summary?.energy?.remainingToTarget?.roundToInt()
+                    NotificationHelper.showMealReminder(context, slot, remaining)
+                }
+                container.settingsRepository.reminder(slot)?.let { container.reminderScheduler.scheduleMeal(it) }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_MEAL = "com.nutritrack.app.action.MEAL_REMINDER"
+        const val EXTRA_SLOT = "slot"
+    }
+}
+

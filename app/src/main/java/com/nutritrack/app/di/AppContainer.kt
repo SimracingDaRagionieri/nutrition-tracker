@@ -1,0 +1,44 @@
+package com.nutritrack.app.di
+
+import android.content.Context
+import com.nutritrack.app.data.local.AppDatabase
+import com.nutritrack.app.data.remote.NetworkModule
+import com.nutritrack.app.data.repository.ActivityRepositoryImpl
+import com.nutritrack.app.data.repository.BodyRepositoryImpl
+import com.nutritrack.app.data.repository.DiaryRepositoryImpl
+import com.nutritrack.app.data.repository.FoodRepositoryImpl
+import com.nutritrack.app.data.repository.HealthRepositoryImpl
+import com.nutritrack.app.data.repository.ProfileRepositoryImpl
+import com.nutritrack.app.data.repository.SettingsRepositoryImpl
+import com.nutritrack.app.domain.repository.ActivityRepository
+import com.nutritrack.app.domain.repository.BodyRepository
+import com.nutritrack.app.domain.repository.DiaryRepository
+import com.nutritrack.app.domain.repository.FoodRepository
+import com.nutritrack.app.domain.repository.HealthRepository
+import com.nutritrack.app.domain.repository.ProfileRepository
+import com.nutritrack.app.domain.repository.SettingsRepository
+import com.nutritrack.app.domain.usecase.DailySummaryUseCase
+import com.nutritrack.app.health.HealthConnectManager
+import com.nutritrack.app.notifications.ReminderScheduler
+
+/** Dependency injection manuale: un'unica istanza per processo, creata da [com.nutritrack.app.NutriApp]. */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    val database: AppDatabase by lazy { AppDatabase.get(appContext) }
+    private val offApi by lazy { NetworkModule.openFoodFactsApi() }
+
+    val profileRepository: ProfileRepository by lazy { ProfileRepositoryImpl(database) }
+    val foodRepository: FoodRepository by lazy { FoodRepositoryImpl(database, offApi) }
+    val diaryRepository: DiaryRepository by lazy { DiaryRepositoryImpl(database) }
+    val activityRepository: ActivityRepository by lazy { ActivityRepositoryImpl(database) }
+    val bodyRepository: BodyRepository by lazy { BodyRepositoryImpl(database) }
+    val healthRepository: HealthRepository by lazy { HealthRepositoryImpl(database) }
+    val settingsRepository: SettingsRepository by lazy { SettingsRepositoryImpl(database) }
+
+    val dailySummary: DailySummaryUseCase by lazy {
+        DailySummaryUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository)
+    }
+
+    val healthConnect: HealthConnectManager by lazy { HealthConnectManager(appContext) }
+    val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext) }
+}

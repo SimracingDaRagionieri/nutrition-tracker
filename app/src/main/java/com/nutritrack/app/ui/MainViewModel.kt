@@ -1,0 +1,205 @@
+package com.nutritrack.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nutritrack.app.di.AppContainer
+import com.nutritrack.app.domain.engine.ActivityCalculator
+import com.nutritrack.app.domain.engine.GapFillerEngine
+import com.nutritrack.app.domain.engine.WeightTrend
+import com.nutritrack.app.domain.model.ActivityEntry
+import com.nutritrack.app.domain.model.ActivitySource
+import com.nutritrack.app.domain.model.AppSettings
+import com.nutritrack.app.domain.model.GapSuggestion
+import com.nutritrack.app.domain.model.Intensity
+import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.Recipe
+import com.nutritrack.app.domain.model.SportType
+import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.domain.model.WeightTrendPoint
+import com.nutritrack.app.domain.usecase.DailySummary
+import com.nutritrack.app.health.HealthAvailability
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+
+sealed interface ProfileState {
+    data object Loading : ProfileState
+    data object Missing : ProfileState
+    data class Ready(val profile: UserProfile) : ProfileState
+}
+
+/** ViewModel condiviso tra Dashboard, Diario e Sport: giorno selezionato e riepilogo. */
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class MainViewModel(private val c: AppContainer) : ViewModel() {
+
+    private val _date = MutableStateFlow(LocalDate.now())
+    val date: StateFlow<LocalDate> = _date.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages
+
+    val profileState: StateFlow<ProfileState> = c.profileRepository.observeProfile()
+        .map { if (it == null) ProfileState.Missing else ProfileState.Ready(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ProfileState.Loading)
+
+    val summary: StateFlow<DailySummary?> = _date
+        .flatMapLatest { c.dailySummary(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val suggestions: StateFlow<List<GapSuggestion>> = summary
+        .map { it?.gap }
+        .distinctUntilChanged()
+        .debounce(250)
+        .mapLatest { gap ->
+            if (gap == null) emptyList() else GapFillerEngine.suggest(gap, c.foodRepository.suggestionCandidates())
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recipes: StateFlow<List<Recipe>> = c.diaryRepository.observeRecipes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val settings: StateFlow<AppSettings> = c.settingsRepository.observeSettings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val weightTrend: StateFlow<List<WeightTrendPoint>> = c.bodyRepository.observeWeights()
+        .map { WeightTrend.movingAverage(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _healthStatus = MutableStateFlow<String?>(null)
+    val healthStatus: StateFlow<String?> = _healthStatus.asStateFlow()
+
+    fun setDate(d: LocalDate) {
+        if (!d.isAfter(LocalDate.now())) _date.value = d
+        syncHealth(silent = true)
+    }
+
+    fun prevDay() = setDate(_date.value.minusDays(1))
+    fun nextDay() = setDate(_date.value.plusDays(1))
+    fun today() = setDate(LocalDate.now())
+
+    private fun say(msg: String) {
+        _messages.tryEmit(msg)
+    }
+
+    // ---- Acqua & peso ----
+    fun addWater() = viewModelScope.launch { c.bodyRepository.addWater(_date.value, settings.value.glassMl) }
+    fun removeWater() = viewModelScope.launch { c.bodyRepository.removeLastWater(_date.value) }
+
+    fun addWeight(kg: Double) = viewModelScope.launch {
+        if (kg in 25.0..350.0) {
+            c.bodyRepository.addWeight(_date.value, kg)
+            say("Peso registrato: %.1f kg".format(kg))
+        } else {
+            say("Valore di peso non valido")
+        }
+    }
+
+    // ---- Diario ----
+    fun deleteEntry(id: Long) = viewModelScope.launch { c.diaryRepository.deleteEntry(id) }
+    fun updateGrams(id: Long, grams: Double) = viewModelScope.launch {
+        if (grams > 0) c.diaryRepository.updateGrams(id, grams)
+    }
+
+    fun copyPreviousDay(slot: MealSlot?) = viewModelScope.launch {
+        val n = c.diaryRepository.copyFromPreviousDay(_date.value, slot)
+        say(if (n == 0) "Nessun pasto da copiare" else "Copiati $n alimenti dal giorno precedente")
+    }
+
+    fun saveSlotAsRecipe(slot: MealSlot, name: String) = viewModelScope.launch {
+        val ok = c.diaryRepository.saveSlotAsRecipe(_date.value, slot, name.ifBlank { slot.label })
+        say(if (ok) "Pasto salvato: inseriscilo con un tap dalla ricerca" else "Il pasto è vuoto")
+    }
+
+    fun addRecipe(slot: MealSlot, recipe: Recipe) = viewModelScope.launch {
+        c.diaryRepository.addRecipe(_date.value, slot, recipe.id)
+        say("${recipe.name} aggiunto a ${slot.label}")
+    }
+
+    fun addSuggestion(s: GapSuggestion) = viewModelScope.launch {
+        val slot = slotForNow()
+        s.items.forEach { (food, grams) -> c.diaryRepository.addFood(_date.value, slot, food, grams) }
+        say("Suggerimento aggiunto a ${slot.label}")
+    }
+
+    private fun slotForNow(): MealSlot {
+        if (_date.value != LocalDate.now()) return MealSlot.EXTRA
+        val h = LocalTime.now().hour
+        return when {
+            h < 10 -> MealSlot.BREAKFAST
+            h < 12 -> MealSlot.MORNING_SNACK
+            h < 15 -> MealSlot.LUNCH
+            h < 19 -> MealSlot.AFTERNOON_SNACK
+            h < 22 -> MealSlot.DINNER
+            else -> MealSlot.EXTRA
+        }
+    }
+
+    // ---- Sport ----
+    fun addActivity(type: SportType, intensity: Intensity, durationMin: Int, manualKcal: Double?) = viewModelScope.launch {
+        val profile = (profileState.value as? ProfileState.Ready)?.profile ?: return@launch
+        if (durationMin <= 0 && manualKcal == null) {
+            say("Inserisci la durata o le kcal")
+            return@launch
+        }
+        val kcal = manualKcal ?: ActivityCalculator.netKcal(type, intensity, durationMin, profile.weightKg)
+        c.activityRepository.add(
+            ActivityEntry(
+                id = 0, date = _date.value, type = type, durationMin = durationMin.coerceAtLeast(0),
+                intensity = intensity, kcal = kcal,
+                source = if (manualKcal != null) ActivitySource.MANUAL else ActivitySource.MET,
+            ),
+        )
+        say("${type.label}: +${kcal.toInt()} kcal al target di oggi")
+    }
+
+    fun deleteActivity(id: Long) = viewModelScope.launch { c.activityRepository.delete(id) }
+
+    // ---- Health Connect ----
+    fun healthAvailability(): HealthAvailability = c.healthConnect.availability()
+    val healthPermissions: Set<String> get() = c.healthConnect.permissions
+    fun healthPermissionContract() = c.healthConnect.permissionContract()
+    fun healthInstallIntent() = c.healthConnect.installIntent()
+
+    fun onHealthPermissionsResult(granted: Set<String>) = viewModelScope.launch {
+        val ok = granted.containsAll(c.healthConnect.permissions)
+        val profile = c.profileRepository.getProfile() ?: return@launch
+        c.profileRepository.saveProfile(profile.copy(healthConnectEnabled = ok))
+        if (ok) syncHealth(silent = false) else say("Permessi Health Connect non concessi")
+    }
+
+    fun disableHealth() = viewModelScope.launch {
+        val profile = c.profileRepository.getProfile() ?: return@launch
+        c.profileRepository.saveProfile(profile.copy(healthConnectEnabled = false))
+    }
+
+    fun syncHealth(silent: Boolean) = viewModelScope.launch {
+        val profile = c.profileRepository.getProfile() ?: return@launch
+        if (!profile.healthConnectEnabled) return@launch
+        val day = c.healthConnect.readDay(_date.value)
+        if (day != null) {
+            c.healthRepository.save(day)
+            _healthStatus.value = "Sincronizzato alle ${LocalTime.now().withSecond(0).withNano(0)}"
+            if (!silent) say("Health Connect: ${day.steps} passi")
+        } else {
+            _healthStatus.value = "Health Connect non disponibile o permessi mancanti"
+            if (!silent) say("Impossibile leggere Health Connect")
+        }
+    }
+}
