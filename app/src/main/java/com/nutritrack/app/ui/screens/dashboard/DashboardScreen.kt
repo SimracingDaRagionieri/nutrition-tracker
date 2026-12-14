@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutritrack.app.domain.model.EnergyStatus
 import com.nutritrack.app.domain.model.GapSuggestion
+import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.PregnancyFoodSafety
+import com.nutritrack.app.ui.components.MedicalNotice
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.ui.MainViewModel
 import com.nutritrack.app.ui.UpdateState
@@ -103,10 +106,16 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
             return@LazyColumn
         }
         item { EnergyCard(s) }
+        if (s.profile.conditions.any) {
+            item { ConditionsCard(s) }
+        }
         item {
             SectionCard(title = "Macronutrienti") {
                 s.macros.forEach { MacroBarRow(it) }
             }
+        }
+        if (s.profile.conditions.hasDiabetes) {
+            item { CarbsPerMealCard(s) }
         }
         item { GapCard(s, suggestions, onAdd = { vm.addSuggestion(it) }) }
         item {
@@ -177,6 +186,60 @@ private fun EnergyCard(s: DailySummary) {
             StatBlock("+${e.exerciseKcal.roundToInt()}", "Sport", NutriColors.Accent)
             StatBlock("+${e.stepsBonusKcal.roundToInt()}", "Passi extra", NutriColors.Accent)
         }
+    }
+}
+
+@Composable
+private fun ConditionsCard(s: DailySummary) {
+    val cond = s.profile.conditions
+    var showTips by rememberSaveable { mutableStateOf(false) }
+    SectionCard(title = "Le tue condizioni") {
+        Text(cond.labels().joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+        s.baseTargets.adaptations.forEach {
+            Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (cond.pregnancy.isActive) {
+            TextButton(onClick = { showTips = !showTips }) {
+                Text(if (showTips) "Nascondi consigli" else if (cond.pregnancy.isPregnant) "Sicurezza alimentare in gravidanza" else "Consigli per l'allattamento")
+            }
+            if (showTips) {
+                val tips = if (cond.pregnancy.isPregnant) PregnancyFoodSafety.tips else PregnancyFoodSafety.breastfeedingTips
+                tips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        MedicalNotice()
+    }
+}
+
+/** Diabete: distribuzione dei carboidrati (e zuccheri) nei pasti della giornata. */
+@Composable
+private fun CarbsPerMealCard(s: DailySummary) {
+    val totalCarbs = s.consumed.carbs
+    SectionCard(title = "Carboidrati per pasto") {
+        MealSlot.entries.forEach { slot ->
+            val entries = s.entries[slot].orEmpty()
+            if (entries.isNotEmpty()) {
+                val carbs = entries.sumOf { it.macros.carbs }
+                val sugars = entries.sumOf { it.macros.sugars }
+                val share = if (totalCarbs > 0) carbs / totalCarbs else 0.0
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(slot.label, modifier = Modifier.weight(1f))
+                    Text(
+                        "${carbs.roundToInt()} g" + (if (sugars > 0) " (zuccheri ${sugars.roundToInt()} g)" else ""),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (share > 0.45 && totalCarbs > 60) NutriColors.Surplus else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        if (totalCarbs == 0.0) {
+            Text("Nessun pasto registrato oggi.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            "In evidenza i pasti con quasi metà dei carboidrati del giorno. Quantità e distribuzione vanno concordate con il diabetologo.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

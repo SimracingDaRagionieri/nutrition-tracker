@@ -65,12 +65,25 @@ object NutritionCalculator {
         return max(sexFloor, bmr)
     }
 
-    /** Calcolo automatico + applicazione degli override manuali dell'utente. */
+    /** Calcolo automatico + adattamenti per condizioni particolari + override manuali dell'utente. */
     fun computeTargets(profile: UserProfile): NutritionTargets {
+        val cond = profile.conditions
+        val preg = cond.pregnancy
+        val notes = mutableListOf<String>()
         val usedKatch = profile.bodyFatPct?.let { it in 3.0..70.0 } ?: false
         val bmr = bmr(profile)
         val tdee = bmr * profile.activityLevel.factor
-        val rawTarget = tdee + profile.goalAdjustmentKcal
+
+        // Gravidanza e allattamento: mai deficit calorico, si aggiunge il fabbisogno extra.
+        val adjustment = if (preg.isActive) {
+            notes += "${preg.label}: nessun deficit calorico" +
+                (if (preg.extraKcal > 0) ", +${preg.extraKcal} kcal" else "") +
+                ", +${preg.extraProteinG} g di proteine, +${preg.extraWaterMl} ml di acqua."
+            preg.extraKcal
+        } else {
+            profile.goalAdjustmentKcal
+        }
+        val rawTarget = tdee + adjustment
         val floor = minimumKcal(profile, bmr)
         val clamped = rawTarget < floor
         val autoKcal = max(rawTarget, floor)
@@ -79,26 +92,50 @@ object NutritionCalculator {
         val kcal = (o.kcal?.toDouble() ?: autoKcal)
 
         val refW = referenceWeight(profile)
-        var protein = o.proteinG?.toDouble() ?: (profile.goal.proteinPerKg * refW)
-        var fat = o.fatG?.toDouble() ?: max(profile.goal.fatPerKg * refW, kcal * 0.20 / KCAL_FAT)
+        var autoProtein = when {
+            preg.isActive -> 1.2 * refW + preg.extraProteinG
+            else -> profile.goal.proteinPerKg * refW
+        }
+        if (cond.kidneyDisease && !preg.isActive) {
+            // KDIGO: nella malattia renale cronica (non in dialisi) circa 0,8 g/kg.
+            autoProtein = min(autoProtein, 0.8 * refW)
+            notes += "Malattia renale: proteine limitate a circa 0,8 g/kg (verifica con il nefrologo)."
+        }
+        var protein = o.proteinG?.toDouble() ?: autoProtein
+        val fatShareMin = if (preg.isActive) 0.25 else 0.20
+        var fat = o.fatG?.toDouble() ?: max(profile.goal.fatPerKg * refW, kcal * fatShareMin / KCAL_FAT)
         var carbs = o.carbsG?.toDouble() ?: ((kcal - protein * KCAL_PROTEIN - fat * KCAL_FAT) / KCAL_CARBS)
 
-        // Se il target calorico è molto basso i carboidrati possono diventare troppo pochi:
-        // si riducono i grassi fino al 20% delle kcal e, se serve, le proteine fino a 1.6 g/kg.
-        if (o.carbsG == null && carbs < 50.0) {
+        // Carboidrati minimi: 130 g (fabbisogno cerebrale; 175 g in gravidanza).
+        val minCarbs = if (preg.isPregnant) 175.0 else if (cond.hasDiabetes) 130.0 else 50.0
+        if (o.carbsG == null && carbs < minCarbs) {
             if (o.fatG == null) {
-                fat = kcal * 0.20 / KCAL_FAT
+                fat = kcal * fatShareMin / KCAL_FAT
                 carbs = (kcal - protein * KCAL_PROTEIN - fat * KCAL_FAT) / KCAL_CARBS
             }
-            if (carbs < 50.0 && o.proteinG == null) {
-                protein = max(1.6 * refW, protein - (50.0 - carbs))
+            if (carbs < minCarbs && o.proteinG == null && !preg.isActive) {
+                protein = max(1.6 * refW, protein - (minCarbs - carbs))
+                if (cond.kidneyDisease) protein = min(protein, 0.8 * refW)
                 carbs = (kcal - protein * KCAL_PROTEIN - fat * KCAL_FAT) / KCAL_CARBS
             }
             carbs = max(0.0, carbs)
         }
 
-        val fiber = o.fiberG?.toDouble() ?: max(25.0, kcal / 1000.0 * 14.0)
-        val water = o.waterMl?.toDouble() ?: (profile.weightKg * 35.0)
+        val fiberMin = if (cond.hasDiabetes) 30.0 else 25.0
+        if (cond.hasDiabetes) {
+            notes += "Diabete: fibre almeno 30 g, zuccheri semplici sotto il 10% delle kcal, carboidrati distribuiti nei pasti. Il piano dei carboidrati va concordato con il diabetologo."
+        }
+        val fiber = o.fiberG?.toDouble() ?: max(fiberMin, kcal / 1000.0 * 14.0)
+        val water = o.waterMl?.toDouble() ?: (profile.weightKg * 35.0 + preg.extraWaterMl)
+        val sugarsMax = kcal * 0.10 / KCAL_CARBS
+        val saltMax = 5.0
+        if (cond.limitSalt) {
+            notes += "Sale massimo 5 g al giorno (circa 2 g di sodio): attenzione a salumi, formaggi stagionati, piatti pronti."
+        }
+        if (cond.allergens.isNotEmpty()) {
+            notes += "Ti avviso quando un alimento contiene: " + cond.allergens.joinToString { it.label.lowercase() } +
+                ". Controlla sempre l'etichetta: i dati online possono essere incompleti."
+        }
 
         return NutritionTargets(
             bmr = bmr,
@@ -111,6 +148,9 @@ object NutritionCalculator {
             waterMl = roundTo(water, 50),
             usedKatchMcArdle = usedKatch,
             clampedToFloor = clamped && o.kcal == null,
+            sugarsMaxG = sugarsMax.roundToInt(),
+            saltMaxG = saltMax,
+            adaptations = notes,
         )
     }
 

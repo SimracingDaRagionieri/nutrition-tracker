@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -26,31 +29,71 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.nutritrack.app.di.AppContainer
+import com.nutritrack.app.domain.engine.WeightForecast
+import com.nutritrack.app.domain.engine.WeightForecaster
 import com.nutritrack.app.domain.engine.WeightTrend
+import com.nutritrack.app.domain.model.EnergyStatus
+import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.WeightTrendPoint
+import com.nutritrack.app.domain.usecase.PeriodReport
+import com.nutritrack.app.ui.components.LinearBar
 import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.components.StatBlock
 import com.nutritrack.app.ui.components.WeightChart
 import com.nutritrack.app.ui.navigation.containerViewModel
 import com.nutritrack.app.ui.screens.dashboard.WeightDialog
+import com.nutritrack.app.ui.screens.dashboard.statusColor
 import com.nutritrack.app.ui.theme.NutriColors
 import com.nutritrack.app.util.label
+import com.nutritrack.app.util.short
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProgressViewModel(private val c: AppContainer) : ViewModel() {
     val points: StateFlow<List<WeightTrendPoint>> = c.bodyRepository.observeWeights()
         .map { WeightTrend.movingAverage(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val profile: StateFlow<UserProfile?> = c.profileRepository.observeProfile()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val forecast: StateFlow<WeightForecast?> = combine(c.bodyRepository.observeWeights(), c.profileRepository.observeProfile()) { w, p ->
+        if (p == null || p.conditions.pregnancy.isActive) null else WeightForecaster.forecast(w, p.targetWeightKg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 0 = ultimi 7 giorni, 1 = i 7 precedenti, ... */
+    private val _weekOffset = MutableStateFlow(0)
+    val weekOffset: StateFlow<Int> = _weekOffset.asStateFlow()
+
+    val report: StateFlow<PeriodReport?> = combine(_weekOffset, c.dailySummary(LocalDate.now())) { off, _ -> off }
+        .mapLatest { off ->
+            val to = LocalDate.now().minusDays(7L * off)
+            c.periodReport(to.minusDays(6), to)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun prevWeek() { _weekOffset.value += 1 }
+    fun nextWeek() { if (_weekOffset.value > 0) _weekOffset.value -= 1 }
 
     fun add(kg: Double) = viewModelScope.launch {
         if (kg in 25.0..350.0) c.bodyRepository.addWeight(LocalDate.now(), kg)
@@ -63,6 +106,10 @@ class ProgressViewModel(private val c: AppContainer) : ViewModel() {
 fun ProgressScreen(contentPadding: PaddingValues) {
     val vm = containerViewModel { ProgressViewModel(it) }
     val points by vm.points.collectAsStateWithLifecycle()
+    val forecast by vm.forecast.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val report by vm.report.collectAsStateWithLifecycle()
+    val weekOffset by vm.weekOffset.collectAsStateWithLifecycle()
     var rangeDays by rememberSaveable { mutableIntStateOf(30) }
     var showDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -80,6 +127,9 @@ fun ProgressScreen(contentPadding: PaddingValues) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item { Text("Progressi", style = MaterialTheme.typography.headlineSmall) }
+        item {
+            report?.let { WeeklyCard(it, weekOffset, vm::prevWeek, vm::nextWeek) }
+        }
         item {
             SectionCard(title = "Peso e trend") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -100,7 +150,8 @@ fun ProgressScreen(contentPadding: PaddingValues) {
                         FilterChip(selected = rangeDays == d, onClick = { rangeDays = d }, label = { Text(l) })
                     }
                 }
-                WeightChart(visible, height = 220.dp)
+                WeightChart(visible, height = 220.dp, forecast = forecast, targetKg = profile?.targetWeightKg)
+                ForecastText(forecast, profile)
                 Button(onClick = { showDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Registra peso di oggi") }
             }
         }
@@ -130,6 +181,113 @@ fun ProgressScreen(contentPadding: PaddingValues) {
                 vm.add(it)
                 showDialog = false
             },
+        )
+    }
+}
+
+private val dayFmt = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)
+
+@Composable
+private fun ForecastText(f: WeightForecast?, profile: UserProfile?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    when {
+        profile?.conditions?.pregnancy?.isActive == true -> Text(
+            "In gravidanza e allattamento non mostro previsioni: l'aumento di peso va seguito con il medico.",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+        f == null -> Text(
+            "Previsione disponibile con almeno 4 pesate distribuite su una settimana.",
+            style = MaterialTheme.typography.bodySmall, color = muted,
+        )
+        else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Se continui così: %.1f kg tra %d settimane (%s%.2f kg/settimana)".format(
+                    f.projected, f.horizonDays / 7, if (f.weeklyKg > 0) "+" else "", f.weeklyKg,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val target = profile?.targetWeightKg
+            if (target != null) {
+                Text(
+                    f.targetDate?.let { "Obiettivo %.1f kg stimato per il %s".format(target, it.format(dayFmt)) }
+                        ?: "Con l'andamento attuale non ti stai avvicinando all'obiettivo di %.1f kg.".format(target),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (f.targetDate != null) NutriColors.Accent else NutriColors.Surplus,
+                )
+            }
+            if (f.weeklyPercent < -1.0) {
+                Text(
+                    "Stai perdendo più dell'1% del peso a settimana: un ritmo così rapido rischia di farti perdere massa muscolare.",
+                    style = MaterialTheme.typography.bodySmall, color = NutriColors.Surplus,
+                )
+            }
+            Text("Stima basata sulle pesate delle ultime 3 settimane.", style = MaterialTheme.typography.labelSmall, color = muted)
+        }
+    }
+}
+
+@Composable
+private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext: () -> Unit) {
+    SectionCard(
+        title = null,
+        action = null,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Settimana precedente") }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Riepilogo settimanale", style = MaterialTheme.typography.titleMedium)
+                Text("${r.from.short()} – ${r.to.short()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onNext, enabled = offset > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Settimana successiva") }
+        }
+        if (r.daysLogged == 0) {
+            Text("Nessun pasto registrato in questa settimana.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@SectionCard
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            StatBlock("${r.daysLogged}/7", "Giorni registrati")
+            StatBlock("${r.daysOnTarget}", "In target", NutriColors.OnTarget)
+            StatBlock(r.weightChange?.let { (if (it > 0) "+" else "") + "%.1f".format(it) } ?: "–", "Peso (kg)")
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            StatBlock("${r.avgKcal.roundToInt()}", "kcal medie / ${r.avgTargetKcal.roundToInt()}")
+            StatBlock("${r.avgProtein.roundToInt()} g", "Proteine / ${r.avgTargetProtein.roundToInt()}", NutriColors.Protein)
+            StatBlock("%.1f L".format(r.avgWater / 1000), "Acqua media", NutriColors.Water)
+        }
+        // Barra per ogni giorno: kcal assunte rispetto al target, colorata per stato.
+        r.days.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    d.date.format(DateTimeFormatter.ofPattern("EEE", Locale.ITALIAN)).replaceFirstChar { it.uppercase() },
+                    modifier = Modifier.width(44.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Column(Modifier.weight(1f)) {
+                    LinearBar(
+                        if (d.logged) (d.consumed.kcal / d.targetKcal).toFloat() else 0f,
+                        if (d.logged) statusColor(d.status) else MaterialTheme.colorScheme.outline,
+                        height = 8.dp,
+                    )
+                }
+                Text(
+                    if (d.logged) "${d.consumed.kcal.roundToInt()}" else "–",
+                    modifier = Modifier.width(56.dp),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        val deficitDays = r.days.count { it.logged && it.status == EnergyStatus.DEFICIT }
+        val surplusDays = r.days.count { it.logged && it.status == EnergyStatus.SURPLUS }
+        Text(
+            buildString {
+                append("Sotto target $deficitDays gg · sopra $surplusDays gg")
+                if (r.totalExercise > 0) append(" · sport +${r.totalExercise.roundToInt()} kcal")
+                val net = (r.avgKcal - r.avgTargetKcal)
+                if (abs(net) > 50) append(" · media ${if (net > 0) "+" else ""}${net.roundToInt()} kcal/giorno rispetto al target")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

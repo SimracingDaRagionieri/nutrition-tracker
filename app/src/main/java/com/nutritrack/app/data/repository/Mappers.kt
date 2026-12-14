@@ -12,6 +12,10 @@ import com.nutritrack.app.data.local.entity.UserProfileEntity
 import com.nutritrack.app.data.local.entity.WeightEntity
 import com.nutritrack.app.data.remote.OffProduct
 import com.nutritrack.app.domain.model.ActivityEntry
+import com.nutritrack.app.domain.model.Allergen
+import com.nutritrack.app.domain.model.DiabetesType
+import com.nutritrack.app.domain.model.HealthConditions
+import com.nutritrack.app.domain.model.PregnancyStatus
 import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
@@ -33,6 +37,15 @@ fun UserProfileEntity.toDomain() = UserProfile(
         overrideKcal, overrideProteinG, overrideCarbsG, overrideFatG, overrideFiberG, overrideWaterMl,
     ),
     healthConnectEnabled = healthConnectEnabled,
+    conditions = HealthConditions(
+        pregnancy = PregnancyStatus.entries.firstOrNull { it.name == pregnancy } ?: PregnancyStatus.NONE,
+        diabetes = DiabetesType.entries.firstOrNull { it.name == diabetes } ?: DiabetesType.NONE,
+        hypertension = hypertension,
+        kidneyDisease = kidneyDisease,
+        allergens = Allergen.decode(allergens).orEmpty(),
+    ),
+    targetWeightKg = targetWeightKg,
+    disclaimerAccepted = disclaimerAccepted,
 )
 
 fun UserProfile.toEntity() = UserProfileEntity(
@@ -41,18 +54,27 @@ fun UserProfile.toEntity() = UserProfileEntity(
     overrideKcal = overrides.kcal, overrideProteinG = overrides.proteinG, overrideCarbsG = overrides.carbsG,
     overrideFatG = overrides.fatG, overrideFiberG = overrides.fiberG, overrideWaterMl = overrides.waterMl,
     healthConnectEnabled = healthConnectEnabled,
+    pregnancy = conditions.pregnancy.name,
+    diabetes = conditions.diabetes.name,
+    hypertension = conditions.hypertension,
+    kidneyDisease = conditions.kidneyDisease,
+    allergens = Allergen.encode(conditions.allergens).orEmpty(),
+    targetWeightKg = targetWeightKg,
+    disclaimerAccepted = disclaimerAccepted,
 )
 
 fun FoodEntity.toDomain() = FoodItem(
     id = id, name = name, brand = brand, barcode = barcode, kcal100 = kcal100, protein100 = protein100,
     carbs100 = carbs100, fat100 = fat100, fiber100 = fiber100, servingG = servingG,
     isCustom = isCustom, isFavorite = isFavorite,
+    sugars100 = sugars100, salt100 = salt100, allergens = Allergen.decode(allergens),
 )
 
 fun FoodItem.toEntity() = FoodEntity(
     id = id, name = name, brand = brand, barcode = barcode, kcal100 = kcal100, protein100 = protein100,
     carbs100 = carbs100, fat100 = fat100, fiber100 = fiber100, servingG = servingG,
     isCustom = isCustom, isFavorite = isFavorite,
+    sugars100 = sugars100, salt100 = salt100, allergens = Allergen.encode(allergens),
 )
 
 fun OffProduct.toFoodItem(fallbackBarcode: String? = null): FoodItem? {
@@ -62,15 +84,16 @@ fun OffProduct.toFoodItem(fallbackBarcode: String? = null): FoodItem? {
         id = 0, name = n.trim(), brand = brands?.split(',')?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() },
         barcode = code ?: fallbackBarcode, kcal100 = kcal, protein100 = protein100, carbs100 = carbs100,
         fat100 = fat100, fiber100 = fiber100, servingG = serving, isCustom = false, isFavorite = false,
+        sugars100 = sugars100, salt100 = salt100, allergens = allergenSet,
     )
 }
 
 fun MealEntryEntity.toDomain() = MealEntry(
     id = id, date = LocalDate.ofEpochDay(epochDay), slot = slot, foodId = foodId, name = name, grams = grams,
-    macros = MacroTotals(kcal, protein, carbs, fat, fiber),
+    macros = MacroTotals(kcal, protein, carbs, fat, fiber, sugars, salt),
 )
 
-fun RecipeItemEntity.toDomain() = RecipeItem(foodId, name, grams, MacroTotals(kcal, protein, carbs, fat, fiber))
+fun RecipeItemEntity.toDomain() = RecipeItem(foodId, name, grams, MacroTotals(kcal, protein, carbs, fat, fiber, sugars, salt))
 
 fun RecipeEntity.toDomain(items: List<RecipeItemEntity>) = Recipe(
     id = id, name = name,

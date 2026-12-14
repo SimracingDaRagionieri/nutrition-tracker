@@ -1,5 +1,6 @@
 package com.nutritrack.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -30,6 +31,14 @@ data class UserProfileEntity(
     val overrideFiberG: Int? = null,
     val overrideWaterMl: Int? = null,
     val healthConnectEnabled: Boolean = false,
+    // v2: condizioni particolari
+    @ColumnInfo(defaultValue = "'NONE'") val pregnancy: String = "NONE",
+    @ColumnInfo(defaultValue = "'NONE'") val diabetes: String = "NONE",
+    @ColumnInfo(defaultValue = "0") val hypertension: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val kidneyDisease: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val allergens: String = "",
+    val targetWeightKg: Double? = null,
+    @ColumnInfo(defaultValue = "0") val disclaimerAccepted: Boolean = false,
 )
 
 @Entity(
@@ -51,6 +60,11 @@ data class FoodEntity(
     val isFavorite: Boolean = false,
     val useCount: Int = 0,
     val lastUsedAt: Long = 0,
+    // v2
+    val sugars100: Double? = null,
+    val salt100: Double? = null,
+    /** CSV di [com.nutritrack.app.domain.model.Allergen]; null = non noti. */
+    val allergens: String? = null,
 )
 
 @Entity(
@@ -70,6 +84,8 @@ data class MealEntryEntity(
     val fat: Double,
     val fiber: Double,
     val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val sugars: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val salt: Double = 0.0,
 )
 
 @Entity(tableName = "recipes")
@@ -104,6 +120,8 @@ data class RecipeItemEntity(
     val carbs: Double,
     val fat: Double,
     val fiber: Double,
+    @ColumnInfo(defaultValue = "0") val sugars: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val salt: Double = 0.0,
 )
 
 @Entity(tableName = "activities", indices = [Index(value = ["epochDay"])])

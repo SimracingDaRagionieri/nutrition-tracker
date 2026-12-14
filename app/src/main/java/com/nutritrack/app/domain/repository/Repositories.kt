@@ -44,6 +44,7 @@ interface FoodRepository {
 
 interface DiaryRepository {
     fun observeDay(date: LocalDate): Flow<List<MealEntry>>
+    suspend fun entriesBetween(from: LocalDate, to: LocalDate): List<MealEntry>
     suspend fun addFood(date: LocalDate, slot: MealSlot, food: FoodItem, grams: Double)
     suspend fun updateGrams(entryId: Long, grams: Double)
     suspend fun deleteEntry(entryId: Long)
@@ -58,12 +59,15 @@ interface DiaryRepository {
 
 interface ActivityRepository {
     fun observeDay(date: LocalDate): Flow<List<ActivityEntry>>
+    suspend fun between(from: LocalDate, to: LocalDate): List<ActivityEntry>
     suspend fun add(entry: ActivityEntry)
     suspend fun delete(id: Long)
 }
 
 interface BodyRepository {
     fun observeWeights(): Flow<List<WeightEntry>>
+    suspend fun allWeights(): List<WeightEntry>
+    suspend fun waterByDay(from: LocalDate, to: LocalDate): Map<LocalDate, Int>
     suspend fun addWeight(date: LocalDate, kg: Double)
     suspend fun deleteWeight(date: LocalDate)
     fun observeWater(date: LocalDate): Flow<Int>
@@ -74,6 +78,7 @@ interface BodyRepository {
 
 interface HealthRepository {
     fun observeDay(date: LocalDate): Flow<HealthDaily?>
+    suspend fun between(from: LocalDate, to: LocalDate): List<HealthDaily>
     suspend fun save(daily: HealthDaily)
 }
 

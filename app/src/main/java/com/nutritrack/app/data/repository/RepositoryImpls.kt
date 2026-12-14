@@ -147,6 +147,9 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
     override fun observeDay(date: LocalDate): Flow<List<MealEntry>> =
         meals.observeDay(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
 
+    override suspend fun entriesBetween(from: LocalDate, to: LocalDate): List<MealEntry> =
+        meals.between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
+
     override suspend fun addFood(date: LocalDate, slot: MealSlot, food: FoodItem, grams: Double) {
         val m = food.macrosFor(grams)
         meals.insert(
@@ -154,6 +157,7 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
                 epochDay = date.toEpochDay(), slot = slot, foodId = food.id.takeIf { it != 0L },
                 name = food.displayName, grams = grams,
                 kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat, fiber = m.fiber,
+                sugars = m.sugars, salt = m.salt,
             ),
         )
         if (food.id != 0L) db.foodDao().markUsed(food.id, System.currentTimeMillis())
@@ -163,7 +167,7 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
         val e = meals.byId(entryId) ?: return
         if (e.grams <= 0.0) return
         val f = grams / e.grams
-        meals.updatePortion(entryId, grams, e.kcal * f, e.protein * f, e.carbs * f, e.fat * f, e.fiber * f)
+        meals.updatePortion(entryId, grams, e.kcal * f, e.protein * f, e.carbs * f, e.fat * f, e.fiber * f, e.sugars * f, e.salt * f)
     }
 
     override suspend fun deleteEntry(entryId: Long) = meals.delete(entryId)
@@ -195,6 +199,7 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
                 RecipeItemEntity(
                     recipeId = 0, foodId = it.foodId, name = it.name, grams = it.grams,
                     kcal = it.kcal, protein = it.protein, carbs = it.carbs, fat = it.fat, fiber = it.fiber,
+                    sugars = it.sugars, salt = it.salt,
                 )
             },
         )
@@ -209,7 +214,7 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
                 MealEntryEntity(
                     epochDay = date.toEpochDay(), slot = slot, foodId = it.foodId, name = it.name, grams = it.grams,
                     kcal = it.kcal, protein = it.protein, carbs = it.carbs, fat = it.fat, fiber = it.fiber,
-                    createdAt = now + i,
+                    createdAt = now + i, sugars = it.sugars, salt = it.salt,
                 )
             },
         )
@@ -221,6 +226,9 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
 class ActivityRepositoryImpl(private val db: AppDatabase) : ActivityRepository {
     override fun observeDay(date: LocalDate): Flow<List<ActivityEntry>> =
         db.activityDao().observeDay(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
+
+    override suspend fun between(from: LocalDate, to: LocalDate): List<ActivityEntry> =
+        db.activityDao().between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
 
     override suspend fun add(entry: ActivityEntry) {
         db.activityDao().insert(
@@ -237,6 +245,11 @@ class ActivityRepositoryImpl(private val db: AppDatabase) : ActivityRepository {
 class BodyRepositoryImpl(private val db: AppDatabase) : BodyRepository {
     override fun observeWeights(): Flow<List<WeightEntry>> =
         db.weightDao().observeAll().map { l -> l.map { it.toDomain() } }
+
+    override suspend fun allWeights(): List<WeightEntry> = db.weightDao().all().map { it.toDomain() }
+
+    override suspend fun waterByDay(from: LocalDate, to: LocalDate): Map<LocalDate, Int> =
+        db.waterDao().dailyTotals(from.toEpochDay(), to.toEpochDay()).associate { LocalDate.ofEpochDay(it.epochDay) to it.ml }
 
     override suspend fun addWeight(date: LocalDate, kg: Double) {
         db.weightDao().upsert(WeightEntity(date.toEpochDay(), kg))
@@ -259,6 +272,9 @@ class BodyRepositoryImpl(private val db: AppDatabase) : BodyRepository {
 class HealthRepositoryImpl(private val db: AppDatabase) : HealthRepository {
     override fun observeDay(date: LocalDate): Flow<HealthDaily?> =
         db.healthDao().observeDay(date.toEpochDay()).map { it?.toDomain() }
+
+    override suspend fun between(from: LocalDate, to: LocalDate): List<HealthDaily> =
+        db.healthDao().between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
 
     override suspend fun save(daily: HealthDaily) = db.healthDao().upsert(
         HealthDailyEntity(daily.date.toEpochDay(), daily.steps, daily.activeKcal, System.currentTimeMillis()),

@@ -131,3 +131,57 @@ class EngineTest {
         assertTrue(best.totals.protein >= 30.0)
     }
 }
+
+class ConditionsTest {
+    private val woman = UserProfile(
+        sex = Sex.FEMALE, age = 32, heightCm = 165.0, weightKg = 62.0, bodyFatPct = null,
+        activityLevel = ActivityLevel.LIGHT, goal = Goal.LOSS, goalAdjustmentKcal = -500,
+    )
+
+    @Test
+    fun pregnancyRemovesDeficit() {
+        val base = NutritionCalculator.computeTargets(woman)
+        val t2 = NutritionCalculator.computeTargets(
+            woman.copy(conditions = com.nutritrack.app.domain.model.HealthConditions(pregnancy = com.nutritrack.app.domain.model.PregnancyStatus.TRIMESTER_2)),
+        )
+        assertEquals((base.tdee + 340).toInt().toDouble(), t2.kcal.toDouble(), 1.0)
+        assertTrue(t2.carbsG >= 175)
+        assertEquals(base.waterMl + 300, t2.waterMl)
+        assertTrue(t2.adaptations.isNotEmpty())
+    }
+
+    @Test
+    fun kidneyCapsProtein() {
+        val t = NutritionCalculator.computeTargets(
+            woman.copy(goal = Goal.RECOMP, goalAdjustmentKcal = -200, conditions = com.nutritrack.app.domain.model.HealthConditions(kidneyDisease = true)),
+        )
+        assertTrue(t.proteinG <= (0.8 * 62).toInt() + 1)
+    }
+
+    @Test
+    fun diabetesFiberAndSugars() {
+        val t = NutritionCalculator.computeTargets(
+            woman.copy(conditions = com.nutritrack.app.domain.model.HealthConditions(diabetes = com.nutritrack.app.domain.model.DiabetesType.TYPE_2)),
+        )
+        assertTrue(t.fiberG >= 30)
+        assertEquals((t.kcal * 0.10 / 4).toInt().toDouble(), t.sugarsMaxG.toDouble(), 1.0)
+        assertTrue(t.carbsG >= 130)
+    }
+
+    @Test
+    fun allergenConflicts() {
+        val pasta = FoodItem(1, "Pasta", null, null, 353.0, 13.0, 71.0, 1.5, 3.0, 80.0, false, false,
+            allergens = setOf(com.nutritrack.app.domain.model.Allergen.GLUTEN))
+        assertEquals(setOf(com.nutritrack.app.domain.model.Allergen.GLUTEN), pasta.conflicts(setOf(com.nutritrack.app.domain.model.Allergen.GLUTEN, com.nutritrack.app.domain.model.Allergen.MILK)))
+        assertEquals(setOf(com.nutritrack.app.domain.model.Allergen.MILK), com.nutritrack.app.domain.model.Allergen.fromOffTags(listOf("en:milk")))
+    }
+
+    @Test
+    fun forecastFindsTrend() {
+        val d0 = LocalDate.of(2026, 1, 1)
+        val entries = (0L..20L).map { WeightEntry(d0.plusDays(it), 80.0 - it * 0.07) }
+        val f = com.nutritrack.app.domain.engine.WeightForecaster.forecast(entries, targetKg = 78.0)!!
+        assertEquals(-0.49, f.weeklyKg, 0.01)
+        assertTrue(f.targetDate != null && f.targetDate!!.isAfter(d0.plusDays(20)))
+    }
+}

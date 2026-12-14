@@ -48,6 +48,7 @@ import com.nutritrack.app.domain.model.TargetOverrides
 import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.ui.MainViewModel
 import com.nutritrack.app.ui.components.ChipSelector
+import com.nutritrack.app.ui.components.MEDICAL_NOTICE_FULL
 import com.nutritrack.app.ui.components.UpdateBanner
 import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.components.SectionCard
@@ -107,7 +108,11 @@ fun SettingsScreen(mainVm: MainViewModel, contentPadding: PaddingValues, onEditP
                             (p.bodyFatPct?.let { " · BF %.0f%%".format(it) } ?: ""),
                     )
                     Text("${p.activityLevel.label} · ${p.goal.label} (${if (p.goalAdjustmentKcal > 0) "+" else ""}${p.goalAdjustmentKcal} kcal)")
-                    OutlinedButton(onClick = onEditProfile) { Text("Modifica profilo e obiettivo") }
+                    val cond = p.conditions.labels()
+                    if (cond.isNotEmpty()) {
+                        Text(cond.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = NutriColors.Surplus)
+                    }
+                    OutlinedButton(onClick = onEditProfile) { Text("Modifica profilo, obiettivo e condizioni") }
                 }
             }
             item { TargetsCard(p, onSave = vm::saveOverrides) }
@@ -159,6 +164,36 @@ fun SettingsScreen(mainVm: MainViewModel, contentPadding: PaddingValues, onEditP
         }
 
         item { WaterSettingsCard(settings, onChange = vm::updateSettings) }
+
+        item {
+            val exporting by vm.exporting.collectAsStateWithLifecycle()
+            var exportError by remember { mutableStateOf(false) }
+            SectionCard(title = "Esporta per medico o nutrizionista") {
+                Text(
+                    "Crea un riepilogo leggibile e i file CSV (pasti, totali giornalieri, peso, attività) da inviare via email, WhatsApp o Drive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf<Pair<Int?, String>>(30 to "30 giorni", 90 to "90 giorni", null to "Tutto").forEach { (d, l) ->
+                        OutlinedButton(enabled = !exporting, onClick = {
+                            vm.export(d) { intent ->
+                                exportError = intent == null
+                                intent?.let { runCatching { context.startActivity(Intent.createChooser(it, "Condividi dati NutriTrack")) } }
+                            }
+                        }) { Text(l) }
+                    }
+                }
+                if (exporting) Text("Preparo i file…", style = MaterialTheme.typography.bodySmall)
+                if (exportError) Text("Esportazione non riuscita", color = NutriColors.Danger, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        item {
+            SectionCard(title = "Avvertenze") {
+                Text(MEDICAL_NOTICE_FULL, style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
         item {
             SectionCard(title = "App") {

@@ -45,5 +45,16 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         c.reminderScheduler.scheduleWater(fixed)
     }
 
+    private val _exporting = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val exporting: StateFlow<Boolean> = _exporting
+
+    /** Prepara i file e restituisce l'Intent di condivisione (null in caso di errore). */
+    fun export(days: Int?, onReady: (android.content.Intent?) -> Unit) = viewModelScope.launch {
+        _exporting.value = true
+        val intent = runCatching { c.exportManager.export(days) }.getOrNull()
+        _exporting.value = false
+        onReady(intent)
+    }
+
     fun rescheduleAll() = viewModelScope.launch { c.reminderScheduler.rescheduleAll(c.settingsRepository) }
 }

@@ -19,6 +19,8 @@ import com.nutritrack.app.domain.repository.HealthRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
 import com.nutritrack.app.domain.repository.SettingsRepository
 import com.nutritrack.app.domain.usecase.DailySummaryUseCase
+import com.nutritrack.app.domain.usecase.PeriodReportUseCase
+import com.nutritrack.app.export.ExportManager
 import com.nutritrack.app.health.HealthConnectManager
 import com.nutritrack.app.notifications.ReminderScheduler
 
@@ -39,6 +41,11 @@ class AppContainer(context: Context) {
     val dailySummary: DailySummaryUseCase by lazy {
         DailySummaryUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository)
     }
+
+    val periodReport: PeriodReportUseCase by lazy {
+        PeriodReportUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository)
+    }
+    val exportManager: ExportManager by lazy { ExportManager(appContext, this) }
 
     val healthConnect: HealthConnectManager by lazy { HealthConnectManager(appContext) }
     val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext) }

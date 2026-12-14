@@ -83,7 +83,11 @@ class DailySummaryUseCase(
                 targets = targets,
                 energy = energy,
                 consumed = consumed,
-                macros = EnergyBalanceEngine.macroProgress(consumed, targets),
+                macros = EnergyBalanceEngine.macroProgress(
+                    consumed, targets,
+                    showSugars = profile.conditions.hasDiabetes,
+                    showSalt = profile.conditions.limitSalt,
+                ),
                 entries = entries.groupBy { it.slot },
                 activities = acts,
                 waterMl = water,

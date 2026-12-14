@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nutritrack.app.di.AppContainer
 import com.nutritrack.app.domain.model.FoodItem
+import com.nutritrack.app.domain.model.HealthConditions
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.domain.repository.RemoteResult
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -56,6 +58,10 @@ class FoodSearchViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val recipes: StateFlow<List<Recipe>> = c.diaryRepository.observeRecipes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val conditions: StateFlow<HealthConditions> = c.profileRepository.observeProfile()
+        .map { it?.conditions ?: HealthConditions() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HealthConditions())
 
     private val queryFlow = MutableStateFlow("")
 

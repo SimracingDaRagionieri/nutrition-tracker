@@ -13,6 +13,9 @@ data class UserProfile(
     val goalAdjustmentKcal: Int,
     val overrides: TargetOverrides = TargetOverrides(),
     val healthConnectEnabled: Boolean = false,
+    val conditions: HealthConditions = HealthConditions(),
+    val targetWeightKg: Double? = null,
+    val disclaimerAccepted: Boolean = false,
 )
 
 /** Valori impostati manualmente dall'utente: se null si usa il valore calcolato. */
@@ -34,16 +37,18 @@ data class MacroTotals(
     val carbs: Double = 0.0,
     val fat: Double = 0.0,
     val fiber: Double = 0.0,
+    val sugars: Double = 0.0,
+    val salt: Double = 0.0,
 ) {
     operator fun plus(o: MacroTotals) = MacroTotals(
-        kcal + o.kcal, protein + o.protein, carbs + o.carbs, fat + o.fat, fiber + o.fiber,
+        kcal + o.kcal, protein + o.protein, carbs + o.carbs, fat + o.fat, fiber + o.fiber, sugars + o.sugars, salt + o.salt,
     )
 
     operator fun minus(o: MacroTotals) = MacroTotals(
-        kcal - o.kcal, protein - o.protein, carbs - o.carbs, fat - o.fat, fiber - o.fiber,
+        kcal - o.kcal, protein - o.protein, carbs - o.carbs, fat - o.fat, fiber - o.fiber, sugars - o.sugars, salt - o.salt,
     )
 
-    fun scaled(f: Double) = MacroTotals(kcal * f, protein * f, carbs * f, fat * f, fiber * f)
+    fun scaled(f: Double) = MacroTotals(kcal * f, protein * f, carbs * f, fat * f, fiber * f, sugars * f, salt * f)
 
     companion object {
         val ZERO = MacroTotals()
@@ -62,6 +67,12 @@ data class NutritionTargets(
     val usedKatchMcArdle: Boolean,
     /** true se il target è stato alzato al minimo di sicurezza. */
     val clampedToFloor: Boolean,
+    /** Limite massimo di zuccheri semplici (g). */
+    val sugarsMaxG: Int = 0,
+    /** Limite massimo di sale (g). */
+    val saltMaxG: Double = 5.0,
+    /** Adattamenti applicati per le condizioni particolari, da mostrare all'utente. */
+    val adaptations: List<String> = emptyList(),
 ) {
     val asMacros: MacroTotals
         get() = MacroTotals(kcal.toDouble(), proteinG.toDouble(), carbsG.toDouble(), fatG.toDouble(), fiberG.toDouble())
@@ -81,6 +92,10 @@ data class FoodItem(
     val servingG: Double?,
     val isCustom: Boolean,
     val isFavorite: Boolean,
+    val sugars100: Double? = null,
+    val salt100: Double? = null,
+    /** null = allergeni non noti (es. prodotto senza dati in etichetta). */
+    val allergens: Set<Allergen>? = null,
 ) {
     fun macrosFor(grams: Double): MacroTotals = MacroTotals(
         kcal = kcal100 * grams / 100.0,
@@ -88,7 +103,12 @@ data class FoodItem(
         carbs = carbs100 * grams / 100.0,
         fat = fat100 * grams / 100.0,
         fiber = fiber100 * grams / 100.0,
+        sugars = (sugars100 ?: 0.0) * grams / 100.0,
+        salt = (salt100 ?: 0.0) * grams / 100.0,
     )
+
+    /** Allergeni dell'utente contenuti in questo alimento. */
+    fun conflicts(user: Set<Allergen>): Set<Allergen> = allergens.orEmpty().intersect(user)
 
     val displayName: String get() = if (brand.isNullOrBlank()) name else "$name · $brand"
 }
@@ -120,7 +140,14 @@ data class WeightTrendPoint(val date: LocalDate, val weightKg: Double, val movin
 
 data class HealthDaily(val date: LocalDate, val steps: Long, val activeKcal: Double)
 
-data class MacroProgress(val label: String, val consumed: Double, val target: Double, val unit: String = "g") {
+data class MacroProgress(
+    val label: String,
+    val consumed: Double,
+    val target: Double,
+    val unit: String = "g",
+    /** true = è un limite massimo (zuccheri, sale), non un obiettivo da raggiungere. */
+    val isLimit: Boolean = false,
+) {
     val remaining: Double get() = target - consumed
     val fraction: Float get() = if (target <= 0) 0f else (consumed / target).toFloat()
     val isExceeded: Boolean get() = consumed > target
@@ -148,6 +175,8 @@ data class DailyTargets(
     val fat: Double,
     val fiber: Double,
     val waterMl: Int,
+    val sugarsMax: Double = 0.0,
+    val saltMax: Double = 5.0,
 ) {
     val asMacros: MacroTotals get() = MacroTotals(kcal, protein, carbs, fat, fiber)
 }

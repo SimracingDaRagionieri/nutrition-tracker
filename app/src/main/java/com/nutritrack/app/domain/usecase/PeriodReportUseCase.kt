@@ -1,0 +1,98 @@
+package com.nutritrack.app.domain.usecase
+
+import com.nutritrack.app.domain.engine.WeightForecast
+import com.nutritrack.app.domain.engine.WeightForecaster
+import com.nutritrack.app.domain.engine.WeightTrend
+import com.nutritrack.app.domain.model.EnergyStatus
+import com.nutritrack.app.domain.model.MacroTotals
+import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.domain.repository.ActivityRepository
+import com.nutritrack.app.domain.repository.BodyRepository
+import com.nutritrack.app.domain.repository.DiaryRepository
+import com.nutritrack.app.domain.repository.HealthRepository
+import com.nutritrack.app.domain.repository.ProfileRepository
+import java.time.LocalDate
+
+data class DayReport(
+    val date: LocalDate,
+    val logged: Boolean,
+    val consumed: MacroTotals,
+    val targetKcal: Double,
+    val targetProtein: Double,
+    val status: EnergyStatus,
+    val waterMl: Int,
+    val waterTargetMl: Int,
+    val exerciseKcal: Double,
+    val steps: Long?,
+)
+
+data class PeriodReport(
+    val from: LocalDate,
+    val to: LocalDate,
+    val profile: UserProfile,
+    val days: List<DayReport>,
+    val weightStart: Double?,
+    val weightEnd: Double?,
+    val forecast: WeightForecast?,
+) {
+    private val loggedDays get() = days.filter { it.logged }
+    val daysLogged: Int get() = loggedDays.size
+    val daysOnTarget: Int get() = loggedDays.count { it.status == EnergyStatus.ON_TARGET }
+    val avgKcal: Double get() = loggedDays.map { it.consumed.kcal }.averageOrZero()
+    val avgTargetKcal: Double get() = loggedDays.map { it.targetKcal }.averageOrZero()
+    val avgProtein: Double get() = loggedDays.map { it.consumed.protein }.averageOrZero()
+    val avgTargetProtein: Double get() = loggedDays.map { it.targetProtein }.averageOrZero()
+    val avgCarbs: Double get() = loggedDays.map { it.consumed.carbs }.averageOrZero()
+    val avgFat: Double get() = loggedDays.map { it.consumed.fat }.averageOrZero()
+    val avgFiber: Double get() = loggedDays.map { it.consumed.fiber }.averageOrZero()
+    val avgSugars: Double get() = loggedDays.map { it.consumed.sugars }.averageOrZero()
+    val avgSalt: Double get() = loggedDays.map { it.consumed.salt }.averageOrZero()
+    val avgWater: Double get() = days.filter { it.waterMl > 0 }.map { it.waterMl.toDouble() }.averageOrZero()
+    val totalExercise: Double get() = days.sumOf { it.exerciseKcal }
+    val weightChange: Double? get() = if (weightStart != null && weightEnd != null) weightEnd - weightStart else null
+}
+
+private fun List<Double>.averageOrZero() = if (isEmpty()) 0.0 else average()
+
+/** Riepilogo di un periodo (settimana, mese): usato per la schermata Progressi e l'esportazione. */
+class PeriodReportUseCase(
+    private val profiles: ProfileRepository,
+    private val diary: DiaryRepository,
+    private val activities: ActivityRepository,
+    private val body: BodyRepository,
+    private val health: HealthRepository,
+) {
+    suspend operator fun invoke(from: LocalDate, to: LocalDate): PeriodReport? {
+        val profile = profiles.getProfile() ?: return null
+        val entries = diary.entriesBetween(from, to).groupBy { it.date }
+        val acts = activities.between(from, to).groupBy { it.date }
+        val water = body.waterByDay(from, to)
+        val hc = health.between(from, to).associateBy { it.date }
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { d ->
+            val s = DailySummaryUseCase.build(d, profile, entries[d].orEmpty(), acts[d].orEmpty(), water[d] ?: 0, hc[d])
+            DayReport(
+                date = d,
+                logged = entries[d].orEmpty().isNotEmpty(),
+                consumed = s.consumed,
+                targetKcal = s.targets.kcal,
+                targetProtein = s.targets.protein,
+                status = s.energy.status,
+                waterMl = s.waterMl,
+                waterTargetMl = s.targets.waterMl,
+                exerciseKcal = s.energy.exerciseKcal,
+                steps = hc[d]?.steps,
+            )
+        }.toList()
+        val weights = body.allWeights()
+        val trend = WeightTrend.movingAverage(weights)
+        val inRange = trend.filter { !it.date.isBefore(from) && !it.date.isAfter(to) }
+        val forecast = if (profile.conditions.pregnancy.isActive) null
+        else WeightForecaster.forecast(weights.filter { !it.date.isAfter(to) }, profile.targetWeightKg)
+        return PeriodReport(
+            from = from, to = to, profile = profile, days = days,
+            weightStart = inRange.firstOrNull()?.movingAverage,
+            weightEnd = inRange.lastOrNull()?.movingAverage,
+            forecast = forecast,
+        )
+    }
+}
