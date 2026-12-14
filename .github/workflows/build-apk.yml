@@ -53,6 +53,11 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/debug/*.apk out/NutriTrack-debug.apk
           cp app/build/outputs/apk/release/*.apk out/NutriTrack-release.apk
+          # Manifest letto dall'app per gli aggiornamenti in-app (versionCode = numero della run).
+          jq -n --argjson code "$GITHUB_RUN_NUMBER" --arg notes "$(git log -1 --pretty=%s)" \
+            '{versionCode: $code, versionName: ("1.0." + ($code|tostring)), releaseApk: "NutriTrack-release.apk", debugApk: "NutriTrack-debug.apk", notes: $notes}' \
+            > out/version.json
+          cat out/version.json
           ls -la out
 
       # continue-on-error: se la quota artifact dell'account è piena la build non fallisce,
@@ -88,3 +93,4 @@ jobs:
           files: |
             out/NutriTrack-release.apk
             out/NutriTrack-debug.apk
+            out/version.json

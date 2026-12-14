@@ -3,6 +3,7 @@ package com.nutritrack.app.di
 import android.content.Context
 import com.nutritrack.app.data.local.AppDatabase
 import com.nutritrack.app.data.remote.NetworkModule
+import com.nutritrack.app.data.update.AppUpdater
 import com.nutritrack.app.data.repository.ActivityRepositoryImpl
 import com.nutritrack.app.data.repository.BodyRepositoryImpl
 import com.nutritrack.app.data.repository.DiaryRepositoryImpl
@@ -41,4 +42,5 @@ class AppContainer(context: Context) {
 
     val healthConnect: HealthConnectManager by lazy { HealthConnectManager(appContext) }
     val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext) }
+    val appUpdater: AppUpdater by lazy { AppUpdater(appContext) }
 }

@@ -46,7 +46,9 @@ import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.TargetOverrides
 import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.ui.MainViewModel
 import com.nutritrack.app.ui.components.ChipSelector
+import com.nutritrack.app.ui.components.UpdateBanner
 import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.navigation.containerViewModel
@@ -54,12 +56,13 @@ import com.nutritrack.app.ui.theme.NutriColors
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(contentPadding: PaddingValues, onEditProfile: () -> Unit) {
+fun SettingsScreen(mainVm: MainViewModel, contentPadding: PaddingValues, onEditProfile: () -> Unit) {
     val vm = containerViewModel { SettingsViewModel(it) }
     val profile by vm.profile.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val update by mainVm.update.collectAsStateWithLifecycle()
 
     fun notificationsGranted() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -156,6 +159,14 @@ fun SettingsScreen(contentPadding: PaddingValues, onEditProfile: () -> Unit) {
         }
 
         item { WaterSettingsCard(settings, onChange = vm::updateSettings) }
+
+        item {
+            SectionCard(title = "App") {
+                Text("Versione installata ${mainVm.installedVersion}")
+                OutlinedButton(onClick = { mainVm.checkForUpdates(manual = true) }) { Text("Controlla aggiornamenti") }
+            }
+        }
+        item { UpdateBanner(update, mainVm, showStatusWhenIdle = true) }
     }
 
     editingReminder?.let { r ->

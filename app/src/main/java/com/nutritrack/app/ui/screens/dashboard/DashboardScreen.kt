@@ -49,6 +49,8 @@ import com.nutritrack.app.domain.model.EnergyStatus
 import com.nutritrack.app.domain.model.GapSuggestion
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.ui.MainViewModel
+import com.nutritrack.app.ui.UpdateState
+import com.nutritrack.app.ui.components.UpdateBanner
 import com.nutritrack.app.ui.components.DateSwitcher
 import com.nutritrack.app.ui.components.EnergyRing
 import com.nutritrack.app.ui.components.LinearBar
@@ -78,6 +80,7 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
     val trend by vm.weightTrend.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val healthStatus by vm.healthStatus.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { vm.syncHealth(silent = true) }
 
@@ -90,6 +93,9 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (update !is UpdateState.Idle && update !is UpdateState.UpToDate && update !is UpdateState.Checking) {
+            item { UpdateBanner(update, vm) }
+        }
         item { DateSwitcher(date, vm::prevDay, vm::nextDay, vm::today) }
         val s = summary
         if (s == null) {

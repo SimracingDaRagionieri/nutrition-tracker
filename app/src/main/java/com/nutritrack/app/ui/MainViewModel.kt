@@ -2,6 +2,7 @@ package com.nutritrack.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nutritrack.app.data.update.RemoteVersion
 import com.nutritrack.app.di.AppContainer
 import com.nutritrack.app.domain.engine.ActivityCalculator
 import com.nutritrack.app.domain.engine.GapFillerEngine
@@ -37,6 +38,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val version: RemoteVersion) : UpdateState
+    data class Downloading(val version: RemoteVersion, val progress: Float) : UpdateState
+    data class Ready(val version: RemoteVersion) : UpdateState
+    data class Failed(val version: RemoteVersion?, val message: String) : UpdateState
+}
 
 sealed interface ProfileState {
     data object Loading : ProfileState
@@ -81,6 +92,54 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     val weightTrend: StateFlow<List<WeightTrendPoint>> = c.bodyRepository.observeWeights()
         .map { WeightTrend.movingAverage(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- Aggiornamenti in-app ----
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+    val installedVersion: String get() = c.appUpdater.installedVersionName
+
+    init {
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        val current = _update.value
+        if (current is UpdateState.Checking || current is UpdateState.Downloading) return
+        _update.value = UpdateState.Checking
+        viewModelScope.launch {
+            _update.value = try {
+                val v = c.appUpdater.check()
+                when {
+                    v == null -> UpdateState.UpToDate
+                    c.appUpdater.isDownloaded(v) -> UpdateState.Ready(v)
+                    else -> UpdateState.Available(v)
+                }
+            } catch (e: Exception) {
+                if (manual) UpdateState.Failed(null, "Impossibile controllare gli aggiornamenti") else UpdateState.Idle
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val v = when (val s = _update.value) {
+            is UpdateState.Available -> s.version
+            is UpdateState.Failed -> s.version ?: return
+            else -> return
+        }
+        _update.value = UpdateState.Downloading(v, 0f)
+        viewModelScope.launch {
+            _update.value = try {
+                c.appUpdater.download(v) { p -> _update.value = UpdateState.Downloading(v, p) }
+                UpdateState.Ready(v)
+            } catch (e: Exception) {
+                UpdateState.Failed(v, "Download non riuscito: riprova")
+            }
+        }
+    }
+
+    fun canInstallPackages(): Boolean = c.appUpdater.canInstall()
+    fun unknownSourcesIntent() = c.appUpdater.unknownSourcesSettingsIntent()
+    fun installIntent(v: RemoteVersion) = c.appUpdater.installIntent(v)
 
     private val _healthStatus = MutableStateFlow<String?>(null)
     val healthStatus: StateFlow<String?> = _healthStatus.asStateFlow()
