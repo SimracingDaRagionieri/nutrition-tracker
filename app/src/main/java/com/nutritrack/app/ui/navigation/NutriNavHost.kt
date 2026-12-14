@@ -160,7 +160,7 @@ private fun AppNav(
             }
             composable(Routes.ACTIVITY) { ActivityScreen(mainVm, padding) }
             composable(Routes.PROGRESS) { ProgressScreen(padding) }
-            composable(Routes.SETTINGS) { SettingsScreen(padding, onEditProfile = { nav.navigate(Routes.EDIT_PROFILE) }) }
+            composable(Routes.SETTINGS) { SettingsScreen(mainVm, padding, onEditProfile = { nav.navigate(Routes.EDIT_PROFILE) }) }
             composable(
                 Routes.FOOD,
                 arguments = listOf(
