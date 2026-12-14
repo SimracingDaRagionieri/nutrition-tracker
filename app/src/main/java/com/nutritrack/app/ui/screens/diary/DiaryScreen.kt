@@ -90,6 +90,7 @@ fun DiaryScreen(
                 SlotCard(
                     slot = slot,
                     entries = entries,
+                    showCarbs = summary?.profile?.conditions?.hasDiabetes == true,
                     onAdd = { onAddFood(date, slot) },
                     onCopy = { vm.copyPreviousDay(slot) },
                     onSaveRecipe = { savingSlot = slot },
@@ -118,6 +119,7 @@ fun DiaryScreen(
 private fun SlotCard(
     slot: MealSlot,
     entries: List<MealEntry>,
+    showCarbs: Boolean,
     onAdd: () -> Unit,
     onCopy: () -> Unit,
     onSaveRecipe: () -> Unit,
@@ -130,7 +132,10 @@ private fun SlotCard(
         title = slot.label,
         action = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${total.kcal.roundToInt()} kcal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "${total.kcal.roundToInt()} kcal" + if (showCarbs) " · ${total.carbs.roundToInt()} g carb" else "",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Altro") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

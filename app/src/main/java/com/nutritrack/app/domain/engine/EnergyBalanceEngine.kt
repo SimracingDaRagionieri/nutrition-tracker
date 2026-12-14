@@ -26,6 +26,8 @@ object EnergyBalanceEngine {
             fat = base.fatG + extra * EXTRA_FAT_SHARE / NutritionCalculator.KCAL_FAT,
             fiber = base.fiberG.toDouble(),
             waterMl = base.waterMl + ActivityCalculator.extraWaterMl(activities),
+            sugarsMax = base.sugarsMaxG.toDouble(),
+            saltMax = base.saltMaxG,
         )
     }
 
@@ -57,10 +59,17 @@ object EnergyBalanceEngine {
         )
     }
 
-    fun macroProgress(consumed: MacroTotals, targets: DailyTargets): List<MacroProgress> = listOf(
-        MacroProgress("Proteine", consumed.protein, targets.protein),
-        MacroProgress("Carboidrati", consumed.carbs, targets.carbs),
-        MacroProgress("Grassi", consumed.fat, targets.fat),
-        MacroProgress("Fibre", consumed.fiber, targets.fiber),
-    )
+    fun macroProgress(
+        consumed: MacroTotals,
+        targets: DailyTargets,
+        showSugars: Boolean = false,
+        showSalt: Boolean = false,
+    ): List<MacroProgress> = buildList {
+        add(MacroProgress("Proteine", consumed.protein, targets.protein))
+        add(MacroProgress("Carboidrati", consumed.carbs, targets.carbs))
+        add(MacroProgress("Grassi", consumed.fat, targets.fat))
+        add(MacroProgress("Fibre", consumed.fiber, targets.fiber))
+        if (showSugars) add(MacroProgress("Zuccheri", consumed.sugars, targets.sugarsMax, isLimit = true))
+        if (showSalt) add(MacroProgress("Sale", consumed.salt, targets.saltMax, isLimit = true))
+    }
 }

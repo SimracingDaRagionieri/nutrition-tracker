@@ -1,17 +1,82 @@
 package com.nutritrack.app.data.local
 
 import com.nutritrack.app.data.local.entity.FoodEntity
+import com.nutritrack.app.domain.model.Allergen
+import com.nutritrack.app.domain.model.Allergen.EGGS
+import com.nutritrack.app.domain.model.Allergen.FISH
+import com.nutritrack.app.domain.model.Allergen.GLUTEN
+import com.nutritrack.app.domain.model.Allergen.MILK
+import com.nutritrack.app.domain.model.Allergen.NUTS
+import com.nutritrack.app.domain.model.Allergen.PEANUTS
+import com.nutritrack.app.domain.model.Allergen.SOY
 
 /**
  * Database alimenti di base (valori medi per 100 g, fonti: tabelle CREA / USDA arrotondate).
  * servingG = porzione tipica, usata per inserimento rapido e per i suggerimenti.
  */
 object SeedData {
-    private fun f(name: String, kcal: Double, p: Double, c: Double, fat: Double, fib: Double, serving: Double?) =
-        FoodEntity(
+    /** Zuccheri (g), sale (g) e allergeni per 100 g degli alimenti di base. */
+    data class Extra(val sugars: Double, val salt: Double, val allergens: Set<Allergen>)
+
+    val extras: Map<String, Extra> = mapOf(
+        "Petto di pollo (crudo)" to Extra(0.0, 0.2, emptySet()),
+        "Fesa di tacchino (cruda)" to Extra(0.0, 0.2, emptySet()),
+        "Manzo magro (crudo)" to Extra(0.0, 0.15, emptySet()),
+        "Salmone (crudo)" to Extra(0.0, 0.1, setOf(FISH)),
+        "Merluzzo (crudo)" to Extra(0.0, 0.2, setOf(FISH)),
+        "Tonno al naturale (sgocciolato)" to Extra(0.0, 0.9, setOf(FISH)),
+        "Uovo intero" to Extra(0.4, 0.35, setOf(EGGS)),
+        "Albume d'uovo" to Extra(0.7, 0.45, setOf(EGGS)),
+        "Bresaola" to Extra(0.0, 3.5, emptySet()),
+        "Prosciutto crudo sgrassato" to Extra(0.0, 5.0, emptySet()),
+        "Fiocchi di latte" to Extra(3.0, 0.9, setOf(MILK)),
+        "Yogurt greco 0%" to Extra(4.0, 0.1, setOf(MILK)),
+        "Skyr" to Extra(4.0, 0.1, setOf(MILK)),
+        "Ricotta vaccina" to Extra(3.5, 0.2, setOf(MILK)),
+        "Mozzarella light" to Extra(1.0, 0.6, setOf(MILK)),
+        "Parmigiano Reggiano" to Extra(0.0, 1.6, setOf(MILK)),
+        "Proteine whey (polvere)" to Extra(5.0, 0.4, setOf(MILK)),
+        "Tofu" to Extra(0.6, 0.02, setOf(SOY)),
+        "Latte parzialmente scremato" to Extra(5.0, 0.1, setOf(MILK)),
+        "Pasta di semola (cruda)" to Extra(3.0, 0.01, setOf(GLUTEN)),
+        "Pasta integrale (cruda)" to Extra(3.0, 0.01, setOf(GLUTEN)),
+        "Riso basmati (crudo)" to Extra(0.2, 0.0, emptySet()),
+        "Gallette di riso" to Extra(0.5, 0.1, emptySet()),
+        "Pane integrale" to Extra(3.0, 1.2, setOf(GLUTEN)),
+        "Fiocchi d'avena" to Extra(1.0, 0.0, setOf(GLUTEN)),
+        "Patate (crude)" to Extra(0.8, 0.0, emptySet()),
+        "Patate dolci (crude)" to Extra(4.2, 0.1, emptySet()),
+        "Legumi misti lessati" to Extra(1.0, 0.0, emptySet()),
+        "Ceci lessati" to Extra(1.0, 0.0, emptySet()),
+        "Lenticchie lessate" to Extra(1.0, 0.0, emptySet()),
+        "Banana" to Extra(12.0, 0.0, emptySet()),
+        "Mela" to Extra(10.4, 0.0, emptySet()),
+        "Frutti di bosco" to Extra(6.0, 0.0, emptySet()),
+        "Arancia" to Extra(9.4, 0.0, emptySet()),
+        "Kiwi" to Extra(9.0, 0.0, emptySet()),
+        "Broccoli" to Extra(1.7, 0.08, emptySet()),
+        "Spinaci" to Extra(0.4, 0.2, emptySet()),
+        "Zucchine" to Extra(2.5, 0.0, emptySet()),
+        "Insalata mista" to Extra(1.5, 0.05, emptySet()),
+        "Pomodori" to Extra(2.6, 0.0, emptySet()),
+        "Carote" to Extra(4.7, 0.2, emptySet()),
+        "Olio extravergine d'oliva" to Extra(0.0, 0.0, emptySet()),
+        "Mandorle" to Extra(4.4, 0.0, setOf(NUTS)),
+        "Noci" to Extra(2.6, 0.0, setOf(NUTS)),
+        "Burro d'arachidi 100%" to Extra(6.0, 0.0, setOf(PEANUTS)),
+        "Avocado" to Extra(0.7, 0.0, emptySet()),
+        "Cioccolato fondente 85%" to Extra(13.0, 0.0, setOf(MILK)),
+        "Semi di chia" to Extra(0.0, 0.0, emptySet()),
+    )
+
+    private fun f(name: String, kcal: Double, p: Double, c: Double, fat: Double, fib: Double, serving: Double?): FoodEntity {
+        val e = extras[name]
+        return FoodEntity(
             name = name, kcal100 = kcal, protein100 = p, carbs100 = c, fat100 = fat, fiber100 = fib,
             servingG = serving, isCustom = false,
+            sugars100 = e?.sugars, salt100 = e?.salt, allergens = e?.let { Allergen.encode(it.allergens) },
         )
+    }
 
     val foods: List<FoodEntity> = listOf(
         // Proteici

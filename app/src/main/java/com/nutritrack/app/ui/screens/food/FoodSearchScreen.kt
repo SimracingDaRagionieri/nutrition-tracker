@@ -58,6 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutritrack.app.domain.model.FoodItem
+import com.nutritrack.app.domain.model.HealthConditions
+import com.nutritrack.app.ui.components.FoodWarningsView
+import com.nutritrack.app.ui.components.foodWarnings
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.ui.components.ChipSelector
@@ -85,6 +88,7 @@ fun FoodSearchScreen(
     val recent by vm.recent.collectAsStateWithLifecycle()
     val custom by vm.custom.collectAsStateWithLifecycle()
     val recipes by vm.recipes.collectAsStateWithLifecycle()
+    val conditions by vm.conditions.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -144,7 +148,7 @@ fun FoodSearchScreen(
 
             if (state.query.isNotBlank()) {
                 LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
-                    foodItems(state.local, onClick = vm::select, onFavorite = vm::toggleFavorite)
+                    foodItems(state.local, conditions, onClick = vm::select, onFavorite = vm::toggleFavorite)
                     item {
                         Spacer(Modifier.height(12.dp))
                         if (state.remoteLoading) {
@@ -167,7 +171,7 @@ fun FoodSearchScreen(
                         item {
                             Text("Open Food Facts", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
                         }
-                        foodItems(state.remote, onClick = vm::select, onFavorite = null)
+                        foodItems(state.remote, conditions, onClick = vm::select, onFavorite = null)
                     }
                 }
             } else {
@@ -178,7 +182,7 @@ fun FoodSearchScreen(
                 }
                 LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
                     when (tab) {
-                        0 -> foodItems(recent, onClick = vm::select, onFavorite = vm::toggleFavorite)
+                        0 -> foodItems(recent, conditions, onClick = vm::select, onFavorite = vm::toggleFavorite)
                         1 -> {
                             if (recipes.isEmpty()) {
                                 item {
@@ -201,7 +205,7 @@ fun FoodSearchScreen(
                                 }
                             }
                             items(custom, key = { it.id }) { f ->
-                                FoodRow(f, onClick = { vm.select(f) }, onFavorite = { vm.toggleFavorite(f) }, onDelete = { vm.deleteCustomFood(f) })
+                                FoodRow(f, conditions, onClick = { vm.select(f) }, onFavorite = { vm.toggleFavorite(f) }, onDelete = { vm.deleteCustomFood(f) })
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
@@ -214,6 +218,7 @@ fun FoodSearchScreen(
     state.selected?.let { food ->
         PortionDialog(
             food = food,
+            conditions = conditions,
             onDismiss = { vm.select(null) },
             onFavorite = { vm.toggleFavorite(food) },
             onConfirm = { grams -> vm.add(food, grams) },
@@ -221,15 +226,26 @@ fun FoodSearchScreen(
     }
 }
 
-private fun LazyListScope.foodItems(list: List<FoodItem>, onClick: (FoodItem) -> Unit, onFavorite: ((FoodItem) -> Unit)?) {
+private fun LazyListScope.foodItems(
+    list: List<FoodItem>,
+    conditions: HealthConditions,
+    onClick: (FoodItem) -> Unit,
+    onFavorite: ((FoodItem) -> Unit)?,
+) {
     items(list, key = { "${it.id}_${it.barcode}_${it.name}" }) { f ->
-        FoodRow(f, onClick = { onClick(f) }, onFavorite = onFavorite?.let { cb -> { cb(f) } }, onDelete = null)
+        FoodRow(f, conditions, onClick = { onClick(f) }, onFavorite = onFavorite?.let { cb -> { cb(f) } }, onDelete = null)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
 @Composable
-private fun FoodRow(food: FoodItem, onClick: () -> Unit, onFavorite: (() -> Unit)?, onDelete: (() -> Unit)?) {
+private fun FoodRow(
+    food: FoodItem,
+    conditions: HealthConditions,
+    onClick: () -> Unit,
+    onFavorite: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,6 +257,9 @@ private fun FoodRow(food: FoodItem, onClick: () -> Unit, onFavorite: (() -> Unit
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // In lista solo gli avvisi gravi (allergeni, gravidanza): gli altri nel dettaglio.
+            val severe = foodWarnings(food, conditions).filter { it.severe }
+            severe.forEach { Text(it.text, style = MaterialTheme.typography.labelMedium, color = NutriColors.Danger) }
         }
         if (onFavorite != null) {
             IconButton(onClick = onFavorite) {
@@ -278,7 +297,13 @@ private fun RecipeRow(recipe: Recipe, onAdd: () -> Unit, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun PortionDialog(food: FoodItem, onDismiss: () -> Unit, onFavorite: () -> Unit, onConfirm: (Double) -> Unit) {
+private fun PortionDialog(
+    food: FoodItem,
+    conditions: HealthConditions,
+    onDismiss: () -> Unit,
+    onFavorite: () -> Unit,
+    onConfirm: (Double) -> Unit,
+) {
     val defaultG = food.servingG?.roundToInt() ?: 100
     var grams by remember(food.id, food.barcode) { mutableStateOf(defaultG.toString()) }
     val g = grams.toDoubleSafe() ?: 0.0
@@ -310,6 +335,17 @@ private fun PortionDialog(food: FoodItem, onDismiss: () -> Unit, onFavorite: () 
                     Text("G ${m.fat.roundToInt()} g", color = NutriColors.Fat)
                     Text("F ${m.fiber.roundToInt()} g", color = NutriColors.Fiber)
                 }
+                if (food.sugars100 != null || food.salt100 != null) {
+                    Text(
+                        listOfNotNull(
+                            food.sugars100?.let { "Zuccheri %.1f g".format(m.sugars) },
+                            food.salt100?.let { "Sale %.2f g".format(m.salt) },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FoodWarningsView(food, conditions)
             }
         },
         confirmButton = { Button(onClick = { onConfirm(g) }, enabled = g > 0) { Text("Aggiungi") } },

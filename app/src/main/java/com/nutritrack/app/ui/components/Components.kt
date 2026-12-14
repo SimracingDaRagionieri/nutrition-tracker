@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -126,6 +127,8 @@ fun macroColor(label: String): Color = when (label) {
     "Proteine" -> NutriColors.Protein
     "Carboidrati" -> NutriColors.Carbs
     "Grassi" -> NutriColors.Fat
+    "Zuccheri" -> NutriColors.Carbs
+    "Sale" -> NutriColors.OnSurfaceMuted
     else -> NutriColors.Fiber
 }
 
@@ -135,13 +138,20 @@ fun MacroBarRow(p: MacroProgress) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(p.label, style = MaterialTheme.typography.labelLarge, color = macroColor(p.label))
             Spacer(Modifier.width(8.dp))
+            val fmt: (Double) -> String = { v -> if (p.target < 20) "%.1f".format(v) else v.roundToInt().toString() }
             Text(
-                "${p.consumed.roundToInt()} / ${p.target.roundToInt()} ${p.unit}",
+                (if (p.isLimit) "${fmt(p.consumed)} / max ${fmt(p.target)} ${p.unit}" else "${p.consumed.roundToInt()} / ${p.target.roundToInt()} ${p.unit}"),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
             val rem = p.remaining
-            if (rem >= 0) {
+            if (p.isLimit) {
+                Text(
+                    if (rem >= 0) "ancora ${fmt(rem)} ${p.unit}" else "+${fmt(abs(rem))} ${p.unit} oltre il limite",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (rem >= 0) MaterialTheme.colorScheme.onSurfaceVariant else NutriColors.Danger,
+                )
+            } else if (rem >= 0) {
                 Text(
                     "mancano ${rem.roundToInt()} ${p.unit}",
                     style = MaterialTheme.typography.labelLarge,
@@ -208,6 +218,45 @@ fun NumberField(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+fun <T> MultiChipSelector(options: List<T>, selected: Set<T>, label: (T) -> String, onToggle: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEach { o ->
+            FilterChip(selected = o in selected, onClick = { onToggle(o) }, label = { Text(label(o)) })
+        }
+    }
+}
+
+/** Avviso medico: l'app dà indicazioni generali e non sostituisce il medico. */
+@Composable
+fun MedicalNotice(modifier: Modifier = Modifier, text: String = MEDICAL_NOTICE_SHORT) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = NutriColors.Surplus.copy(alpha = 0.14f)),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+            Icon(androidx.compose.material.icons.Icons.Filled.Info, null, tint = NutriColors.Surplus)
+            Spacer(Modifier.width(10.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+const val MEDICAL_NOTICE_SHORT =
+    "Indicazioni generali, non un piano medico. NutriTrack non sostituisce mai il medico, il diabetologo " +
+        "o il nutrizionista: in caso di gravidanza, diabete, ipertensione, malattie renali o allergie segui le loro indicazioni."
+
+const val MEDICAL_NOTICE_FULL =
+    "NutriTrack calcola fabbisogni e obiettivi con formule e linee guida per la popolazione generale (OMS, EFSA, LARN). " +
+        "Non è un dispositivo medico e non fornisce diagnosi né terapie.\n\n" +
+        "Se sei in gravidanza o allattamento, hai il diabete (in particolare se usi insulina o farmaci che possono dare " +
+        "ipoglicemie), ipertensione, malattie renali, disturbi alimentari o altre condizioni, i tuoi obiettivi vanno " +
+        "decisi con il medico: in caso di dubbio vale sempre la sua indicazione.\n\n" +
+        "Gli avvisi su allergeni e alimenti a rischio dipendono dai dati disponibili (anche da Open Food Facts) e possono " +
+        "essere incompleti: controlla sempre l'etichetta."
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun <T> ChipSelector(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEach { o ->
@@ -226,7 +275,13 @@ fun StatBlock(value: String, label: String, color: Color = MaterialTheme.colorSc
 
 /** Grafico del peso: punti giornalieri + linea della media mobile a 7 giorni. */
 @Composable
-fun WeightChart(points: List<WeightTrendPoint>, modifier: Modifier = Modifier, height: Dp = 200.dp) {
+fun WeightChart(
+    points: List<WeightTrendPoint>,
+    modifier: Modifier = Modifier,
+    height: Dp = 200.dp,
+    forecast: com.nutritrack.app.domain.engine.WeightForecast? = null,
+    targetKg: Double? = null,
+) {
     if (points.size < 2) {
         Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
             Text(
@@ -238,11 +293,13 @@ fun WeightChart(points: List<WeightTrendPoint>, modifier: Modifier = Modifier, h
     }
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val values = points.flatMap { listOf(it.weightKg, it.movingAverage) }
+    val endDate = forecast?.let { it.fromDate.plusDays(it.horizonDays.toLong()) } ?: points.last().date
+    val values = points.flatMap { listOf(it.weightKg, it.movingAverage) } +
+        listOfNotNull(forecast?.projected, forecast?.fromWeight, targetKg)
     val minV = values.min() - 0.5
     val maxV = values.max() + 0.5
     val firstDay = points.first().date.toEpochDay()
-    val span = (points.last().date.toEpochDay() - firstDay).coerceAtLeast(1)
+    val span = (endDate.toEpochDay() - firstDay).coerceAtLeast(1)
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth()) {
@@ -268,13 +325,39 @@ fun WeightChart(points: List<WeightTrendPoint>, modifier: Modifier = Modifier, h
                 if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
             }
             drawPath(path, NutriColors.Accent, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+            if (targetKg != null) {
+                drawLine(
+                    NutriColors.Carbs.copy(alpha = 0.7f), Offset(0f, y(targetKg)), Offset(size.width, y(targetKg)),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                )
+            }
+            if (forecast != null) {
+                drawLine(
+                    NutriColors.Accent.copy(alpha = 0.6f),
+                    Offset(x(forecast.fromDate), y(forecast.fromWeight)),
+                    Offset(x(endDate), y(forecast.projected)),
+                    strokeWidth = 2.5.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+                )
+            }
         }
         Row(Modifier.fillMaxWidth()) {
             Text(points.first().date.short(), style = MaterialTheme.typography.labelSmall, color = labelColor)
             Spacer(Modifier.weight(1f))
             Text("%.1f kg".format(minV), style = MaterialTheme.typography.labelSmall, color = labelColor)
             Spacer(Modifier.weight(1f))
-            Text(points.last().date.short(), style = MaterialTheme.typography.labelSmall, color = labelColor)
+            Text(endDate.short(), style = MaterialTheme.typography.labelSmall, color = labelColor)
+        }
+        if (forecast != null || targetKg != null) {
+            Text(
+                listOfNotNull(
+                    forecast?.let { "- - previsione ${it.horizonDays} gg" },
+                    targetKg?.let { "- - obiettivo %.1f kg".format(it) },
+                ).joinToString("   "),
+                style = MaterialTheme.typography.labelSmall,
+                color = labelColor,
+            )
         }
     }
 }

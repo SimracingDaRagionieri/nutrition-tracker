@@ -12,7 +12,15 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.window.DialogProperties
+import com.nutritrack.app.ui.components.MEDICAL_NOTICE_FULL
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -87,7 +95,13 @@ fun NutriNavHost(container: AppContainer, pendingSlot: MealSlot?, onPendingSlotC
         val profileState by mainVm.profileState.collectAsStateWithLifecycle()
         when (profileState) {
             ProfileState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> AppNav(mainVm, startOnboarding = profileState is ProfileState.Missing, pendingSlot, onPendingSlotConsumed)
+            else -> {
+                AppNav(mainVm, startOnboarding = profileState is ProfileState.Missing, pendingSlot, onPendingSlotConsumed)
+                val ready = profileState as? ProfileState.Ready
+                if (ready != null && !ready.profile.disclaimerAccepted) {
+                    DisclaimerDialog(onAccept = { mainVm.acceptDisclaimer() })
+                }
+            }
         }
     }
 }
@@ -198,6 +212,21 @@ private fun AppNav(
             }
         }
     }
+}
+
+@Composable
+private fun DisclaimerDialog(onAccept: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        title = { Text("Prima di iniziare") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(MEDICAL_NOTICE_FULL, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { Button(onClick = onAccept) { Text("Ho capito") } },
+    )
 }
 
 private fun NavHostController.navigateTopLevel(route: String) {

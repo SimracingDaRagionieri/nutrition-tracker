@@ -47,7 +47,7 @@ interface OpenFoodFactsApi {
     companion object {
         const val SEARCH_URL = "https://search.openfoodfacts.org/search"
         const val BASE_URL = "https://world.openfoodfacts.org/"
-        const val FIELDS = "code,product_name,product_name_it,brands,nutriments,serving_quantity"
+        const val FIELDS = "code,product_name,product_name_it,brands,nutriments,serving_quantity,allergens_tags,traces_tags"
     }
 }
 
@@ -78,6 +78,8 @@ data class OffSearchHit(
     val brands: JsonElement? = null,
     val nutriments: JsonObject? = null,
     @SerialName("serving_quantity") val servingQuantity: JsonElement? = null,
+    @SerialName("allergens_tags") val allergensTags: List<String>? = null,
+    @SerialName("traces_tags") val tracesTags: List<String>? = null,
 ) {
     fun toProduct(): OffProduct = OffProduct(
         code = code,
@@ -90,6 +92,8 @@ data class OffSearchHit(
         },
         nutriments = nutriments,
         servingQuantity = servingQuantity,
+        allergensTags = allergensTags,
+        tracesTags = tracesTags,
     )
 }
 
@@ -101,6 +105,8 @@ data class OffProduct(
     val brands: String? = null,
     val nutriments: JsonObject? = null,
     @SerialName("serving_quantity") val servingQuantity: JsonElement? = null,
+    @SerialName("allergens_tags") val allergensTags: List<String>? = null,
+    @SerialName("traces_tags") val tracesTags: List<String>? = null,
 ) {
     private fun num(key: String): Double? {
         val el = nutriments?.get(key) as? JsonPrimitive ?: return null
@@ -117,6 +123,19 @@ data class OffProduct(
     val carbs100: Double get() = num("carbohydrates_100g") ?: 0.0
     val fat100: Double get() = num("fat_100g") ?: 0.0
     val fiber100: Double get() = num("fiber_100g") ?: 0.0
+    val sugars100: Double? get() = num("sugars_100g")
+    val salt100: Double? get() = num("salt_100g") ?: num("sodium_100g")?.let { it * 2.5 }
+
+    /**
+     * Allergeni dichiarati + tracce (approccio prudente). Lista vuota su OFF spesso significa
+     * "non compilato", quindi viene trattata come dato non noto (null).
+     */
+    val allergenSet: Set<com.nutritrack.app.domain.model.Allergen>?
+        get() {
+            val tags = allergensTags.orEmpty() + tracesTags.orEmpty()
+            if (tags.isEmpty()) return null
+            return com.nutritrack.app.domain.model.Allergen.fromOffTags(tags)
+        }
 
     val serving: Double?
         get() {

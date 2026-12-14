@@ -92,6 +92,9 @@ interface MealDao {
     @Query("SELECT COUNT(*) FROM meal_entries WHERE epochDay = :day AND slot = :slot")
     suspend fun countSlot(day: Long, slot: MealSlot): Int
 
+    @Query("SELECT * FROM meal_entries WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
+    suspend fun between(from: Long, to: Long): List<MealEntryEntity>
+
     @Query("SELECT MAX(epochDay) FROM meal_entries WHERE epochDay < :day")
     suspend fun lastLoggedDayBefore(day: Long): Long?
 
@@ -101,8 +104,8 @@ interface MealDao {
     @Insert
     suspend fun insertAll(entries: List<MealEntryEntity>)
 
-    @Query("UPDATE meal_entries SET grams = :grams, kcal = :kcal, protein = :protein, carbs = :carbs, fat = :fat, fiber = :fiber WHERE id = :id")
-    suspend fun updatePortion(id: Long, grams: Double, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double)
+    @Query("UPDATE meal_entries SET grams = :grams, kcal = :kcal, protein = :protein, carbs = :carbs, fat = :fat, fiber = :fiber, sugars = :sugars, salt = :salt WHERE id = :id")
+    suspend fun updatePortion(id: Long, grams: Double, kcal: Double, protein: Double, carbs: Double, fat: Double, fiber: Double, sugars: Double, salt: Double)
 
     @Query("DELETE FROM meal_entries WHERE id = :id")
     suspend fun delete(id: Long)
@@ -144,6 +147,9 @@ interface ActivityDao {
     @Query("SELECT * FROM activities WHERE epochDay = :day ORDER BY createdAt")
     fun observeDay(day: Long): Flow<List<ActivityEntity>>
 
+    @Query("SELECT * FROM activities WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
+    suspend fun between(from: Long, to: Long): List<ActivityEntity>
+
     @Insert
     suspend fun insert(a: ActivityEntity): Long
 
@@ -155,6 +161,9 @@ interface ActivityDao {
 interface WeightDao {
     @Query("SELECT * FROM weights ORDER BY epochDay")
     fun observeAll(): Flow<List<WeightEntity>>
+
+    @Query("SELECT * FROM weights ORDER BY epochDay")
+    suspend fun all(): List<WeightEntity>
 
     @Query("SELECT * FROM weights ORDER BY epochDay DESC LIMIT 1")
     suspend fun latest(): WeightEntity?
@@ -174,6 +183,9 @@ interface WaterDao {
     @Query("SELECT COALESCE(SUM(ml), 0) FROM water WHERE epochDay = :day")
     suspend fun total(day: Long): Int
 
+    @Query("SELECT epochDay, SUM(ml) AS ml FROM water WHERE epochDay BETWEEN :from AND :to GROUP BY epochDay")
+    suspend fun dailyTotals(from: Long, to: Long): List<DayWater>
+
     @Insert
     suspend fun insert(w: WaterEntity)
 
@@ -185,6 +197,9 @@ interface WaterDao {
 interface HealthDao {
     @Query("SELECT * FROM health_daily WHERE epochDay = :day")
     fun observeDay(day: Long): Flow<HealthDailyEntity?>
+
+    @Query("SELECT * FROM health_daily WHERE epochDay BETWEEN :from AND :to")
+    suspend fun between(from: Long, to: Long): List<HealthDailyEntity>
 
     @Upsert
     suspend fun upsert(h: HealthDailyEntity)
@@ -216,3 +231,6 @@ interface SettingsDao {
     @Upsert
     suspend fun upsertSettings(s: AppSettingsEntity)
 }
+
+/** Totale acqua di un giorno (risultato di query aggregata). */
+data class DayWater(val epochDay: Long, val ml: Int)

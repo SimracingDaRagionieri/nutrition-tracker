@@ -30,7 +30,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nutritrack.app.domain.engine.NutritionCalculator
+import com.nutritrack.app.domain.model.Allergen
 import com.nutritrack.app.domain.model.FoodItem
+import com.nutritrack.app.ui.components.MultiChipSelector
 import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.navigation.LocalAppContainer
@@ -54,6 +56,10 @@ fun CustomFoodScreen(initialBarcode: String?, onDone: () -> Unit) {
     var fat by rememberSaveable { mutableStateOf("") }
     var fiber by rememberSaveable { mutableStateOf("") }
     var serving by rememberSaveable { mutableStateOf("") }
+    var sugars by rememberSaveable { mutableStateOf("") }
+    var salt by rememberSaveable { mutableStateOf("") }
+    var allergenNames by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val allergens = allergenNames.mapNotNull { n -> Allergen.entries.firstOrNull { it.name == n } }.toSet()
 
     val p = protein.toDoubleSafe() ?: 0.0
     val c = carbs.toDoubleSafe() ?: 0.0
@@ -94,6 +100,10 @@ fun CustomFoodScreen(initialBarcode: String?, onDone: () -> Unit) {
                     NumberField(fat, { fat = it }, "Grassi", Modifier.weight(1f), "g")
                     NumberField(fiber, { fiber = it }, "Fibre", Modifier.weight(1f), "g")
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NumberField(sugars, { sugars = it }, "di cui zuccheri", Modifier.weight(1f), "g")
+                    NumberField(salt, { salt = it }, "Sale", Modifier.weight(1f), "g")
+                }
                 val declared = kcal.toDoubleSafe()
                 if (declared != null && estimated > 0 && abs(declared - estimated) / declared > 0.2) {
                     Text(
@@ -104,6 +114,11 @@ fun CustomFoodScreen(initialBarcode: String?, onDone: () -> Unit) {
                 }
                 if (p + c + f > 100.5) {
                     Text("La somma dei macro supera 100 g", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            SectionCard(title = "Allergeni (dall'etichetta)") {
+                MultiChipSelector(Allergen.entries, allergens, { it.label }) { a ->
+                    allergenNames = if (a.name in allergenNames) allergenNames - a.name else allergenNames + a.name
                 }
             }
             Button(
@@ -118,6 +133,8 @@ fun CustomFoodScreen(initialBarcode: String?, onDone: () -> Unit) {
                                 barcode = barcode.ifBlank { null }, kcal100 = k, protein100 = p, carbs100 = c,
                                 fat100 = f, fiber100 = fib, servingG = serving.toDoubleSafe()?.takeIf { it > 0 },
                                 isCustom = true, isFavorite = true,
+                                sugars100 = sugars.toDoubleSafe(), salt100 = salt.toDoubleSafe(),
+                                allergens = allergens,
                             ),
                         )
                         onDone()

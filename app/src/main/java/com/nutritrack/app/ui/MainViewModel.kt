@@ -12,6 +12,7 @@ import com.nutritrack.app.domain.model.ActivitySource
 import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.GapSuggestion
 import com.nutritrack.app.domain.model.Intensity
+import com.nutritrack.app.domain.model.PregnancyFoodSafety
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.domain.model.SportType
@@ -74,11 +75,19 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val suggestions: StateFlow<List<GapSuggestion>> = summary
-        .map { it?.gap }
+        .map { s -> s?.let { it.gap to it.profile.conditions } }
         .distinctUntilChanged()
         .debounce(250)
-        .mapLatest { gap ->
-            if (gap == null) emptyList() else GapFillerEngine.suggest(gap, c.foodRepository.suggestionCandidates())
+        .mapLatest { pair ->
+            if (pair == null) return@mapLatest emptyList()
+            val (gap, cond) = pair
+            // Esclude gli alimenti con allergeni dell'utente e quelli sconsigliati in gravidanza.
+            val candidates = c.foodRepository.suggestionCandidates().filter { f ->
+                f.conflicts(cond.allergens).isEmpty() &&
+                    !(cond.allergens.isNotEmpty() && f.allergens == null) &&
+                    !(cond.pregnancy.isActive && PregnancyFoodSafety.warningFor(f.name) != null)
+            }
+            GapFillerEngine.suggest(gap, candidates)
         }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -155,6 +164,11 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun say(msg: String) {
         _messages.tryEmit(msg)
+    }
+
+    fun acceptDisclaimer() = viewModelScope.launch {
+        val p = c.profileRepository.getProfile() ?: return@launch
+        c.profileRepository.saveProfile(p.copy(disclaimerAccepted = true))
     }
 
     // ---- Acqua & peso ----

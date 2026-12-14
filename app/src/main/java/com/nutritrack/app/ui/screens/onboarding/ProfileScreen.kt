@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -30,9 +31,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutritrack.app.domain.model.ActivityLevel
+import com.nutritrack.app.domain.model.Allergen
+import com.nutritrack.app.domain.model.DiabetesType
+import com.nutritrack.app.domain.model.PregnancyStatus
 import com.nutritrack.app.domain.model.Goal
 import com.nutritrack.app.domain.model.Sex
 import com.nutritrack.app.ui.components.ChipSelector
+import com.nutritrack.app.ui.components.MedicalNotice
+import com.nutritrack.app.ui.components.MultiChipSelector
 import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.components.StatBlock
@@ -130,6 +136,15 @@ fun ProfileScreen(onDone: () -> Unit, onBack: (() -> Unit)?) {
                 }
             }
 
+            SectionCard(title = "Peso obiettivo") {
+                NumberField(
+                    form.targetWeight, { v -> vm.update { it.copy(targetWeight = v) } }, "Peso obiettivo", Modifier.fillMaxWidth(), "kg",
+                    supportingText = "Opzionale: serve per stimare quando lo raggiungerai",
+                )
+            }
+
+            ConditionsSection(form, vm)
+
             if (preview != null) {
                 SectionCard(title = "Il tuo fabbisogno") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -145,6 +160,9 @@ fun ProfileScreen(onDone: () -> Unit, onBack: (() -> Unit)?) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         StatBlock("${preview.fiberG} g", "Fibre", NutriColors.Fiber)
                         StatBlock("%.1f L".format(preview.waterMl / 1000.0), "Acqua", NutriColors.Water)
+                    }
+                    preview.adaptations.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (preview.clampedToFloor) {
                         Text(
@@ -170,6 +188,51 @@ fun ProfileScreen(onDone: () -> Unit, onBack: (() -> Unit)?) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun ConditionsSection(form: ProfileForm, vm: ProfileViewModel) {
+    val c = form.conditions
+    SectionCard(title = "Condizioni particolari") {
+        MedicalNotice()
+        if (form.sex == Sex.FEMALE) {
+            Text("Gravidanza / allattamento", style = MaterialTheme.typography.labelLarge)
+            ChipSelector(PregnancyStatus.entries, c.pregnancy, { it.label }) { p -> vm.updateConditions { it.copy(pregnancy = p) } }
+            if (c.pregnancy.isActive) {
+                Text(
+                    "L'obiettivo di dimagrimento viene sospeso: niente deficit calorico.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NutriColors.Surplus,
+                )
+            }
+        }
+        Text("Diabete", style = MaterialTheme.typography.labelLarge)
+        ChipSelector(DiabetesType.entries, c.diabetes, { it.label }) { d -> vm.updateConditions { it.copy(diabetes = d) } }
+        SwitchRow("Ipertensione", "Limite di sale 5 g/giorno", c.hypertension) { v -> vm.updateConditions { it.copy(hypertension = v) } }
+        SwitchRow("Malattia renale", "Sale e proteine limitati", c.kidneyDisease) { v -> vm.updateConditions { it.copy(kidneyDisease = v) } }
+        Text("Allergie e intolleranze", style = MaterialTheme.typography.labelLarge)
+        MultiChipSelector(Allergen.entries, c.allergens, { it.label }) { a ->
+            vm.updateConditions { it.copy(allergens = if (a in it.allergens) it.allergens - a else it.allergens + a) }
+        }
+        if (c.allergens.isNotEmpty()) {
+            Text(
+                "Ti avviso quando un alimento le contiene e le escludo dai suggerimenti.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
