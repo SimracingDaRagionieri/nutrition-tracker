@@ -9,6 +9,8 @@ import kotlinx.serialization.json.doubleOrNull
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Url
+import kotlinx.serialization.json.JsonArray
 
 /** API pubbliche e gratuite di Open Food Facts (nessuna chiave richiesta). */
 interface OpenFoodFactsApi {
@@ -29,7 +31,21 @@ interface OpenFoodFactsApi {
         @Query("fields") fields: String = FIELDS,
     ): OffSearchResponse
 
+    /**
+     * Search-a-licious: motore full-text attuale di Open Food Facts, più veloce e meno soggetto
+     * a sovraccarico della ricerca classica cgi/search.pl (che risponde spesso 503).
+     */
+    @GET
+    suspend fun searchNew(
+        @Url url: String = SEARCH_URL,
+        @Query("q") q: String,
+        @Query("page_size") pageSize: Int = 25,
+        @Query("langs") langs: String = "it,en",
+        @Query("fields") fields: String = FIELDS,
+    ): OffSearchHitsResponse
+
     companion object {
+        const val SEARCH_URL = "https://search.openfoodfacts.org/search"
         const val BASE_URL = "https://world.openfoodfacts.org/"
         const val FIELDS = "code,product_name,product_name_it,brands,nutriments,serving_quantity"
     }
@@ -47,6 +63,35 @@ data class OffSearchResponse(
     val count: Int = 0,
     val products: List<OffProduct> = emptyList(),
 )
+
+@Serializable
+data class OffSearchHitsResponse(
+    val hits: List<OffSearchHit> = emptyList(),
+)
+
+/** Risultato Search-a-licious: "brands" può essere una lista invece che una stringa. */
+@Serializable
+data class OffSearchHit(
+    val code: String? = null,
+    @SerialName("product_name") val productName: String? = null,
+    @SerialName("product_name_it") val productNameIt: String? = null,
+    val brands: JsonElement? = null,
+    val nutriments: JsonObject? = null,
+    @SerialName("serving_quantity") val servingQuantity: JsonElement? = null,
+) {
+    fun toProduct(): OffProduct = OffProduct(
+        code = code,
+        productName = productName,
+        productNameIt = productNameIt,
+        brands = when (brands) {
+            is JsonArray -> brands.mapNotNull { (it as? JsonPrimitive)?.content }.joinToString(",")
+            is JsonPrimitive -> brands.content
+            else -> null
+        },
+        nutriments = nutriments,
+        servingQuantity = servingQuantity,
+    )
+}
 
 @Serializable
 data class OffProduct(

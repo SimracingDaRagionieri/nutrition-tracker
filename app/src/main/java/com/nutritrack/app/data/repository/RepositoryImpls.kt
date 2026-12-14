@@ -53,15 +53,24 @@ class FoodRepositoryImpl(
     override suspend fun searchLocal(query: String): List<FoodItem> =
         dao.search(query.trim()).map { it.toDomain() }
 
+    /**
+     * Ricerca online robusta: prima Search-a-licious, poi la ricerca classica come riserva,
+     * con retry e backoff su 429/5xx ed errori di rete.
+     */
     override suspend fun searchRemote(query: String): RemoteResult<List<FoodItem>> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        val fromNew = runCatching {
+            withRetry(attempts = 2) { api.searchNew(q = q).hits.map { it.toProduct() } }
+        }.getOrNull().orEmpty().mapNotNull { it.toFoodItem() }
+        if (fromNew.isNotEmpty()) return@withContext RemoteResult.Success(fromNew.distinctBy { it.barcode ?: it.name })
         try {
-            val res = api.search(query.trim())
+            val res = withRetry(attempts = 3) { api.search(q) }
             val items = res.products.mapNotNull { it.toFoodItem() }.distinctBy { it.barcode ?: it.name }
             if (items.isEmpty()) RemoteResult.NotFound else RemoteResult.Success(items)
         } catch (e: IOException) {
             RemoteResult.Error("Connessione assente o lenta")
         } catch (e: HttpException) {
-            RemoteResult.Error("Errore Open Food Facts (${e.code()})")
+            RemoteResult.Error(httpMessage(e.code()))
         } catch (e: Exception) {
             RemoteResult.Error(e.message ?: "Errore sconosciuto")
         }
@@ -70,7 +79,7 @@ class FoodRepositoryImpl(
     override suspend fun findByBarcode(barcode: String): RemoteResult<FoodItem> = withContext(Dispatchers.IO) {
         dao.byBarcode(barcode)?.let { return@withContext RemoteResult.Success(it.toDomain()) }
         try {
-            val res = api.product(barcode)
+            val res = withRetry(attempts = 3) { api.product(barcode) }
             val item = res.product?.toFoodItem(barcode)
             if (res.status != 1 || item == null) {
                 RemoteResult.NotFound
@@ -79,12 +88,35 @@ class FoodRepositoryImpl(
                 RemoteResult.Success(item.copy(id = id))
             }
         } catch (e: HttpException) {
-            if (e.code() == 404) RemoteResult.NotFound else RemoteResult.Error("Errore Open Food Facts (${e.code()})")
+            if (e.code() == 404) RemoteResult.NotFound
+            else RemoteResult.Error(httpMessage(e.code()) + " Puoi creare l'alimento manualmente.")
         } catch (e: IOException) {
             RemoteResult.Error("Connessione assente: puoi creare l'alimento manualmente")
         } catch (e: Exception) {
             RemoteResult.Error(e.message ?: "Errore sconosciuto")
         }
+    }
+
+    private fun httpMessage(code: Int): String = when {
+        code == 429 -> "Troppe ricerche ravvicinate su Open Food Facts: riprova tra un minuto."
+        code >= 500 -> "Open Food Facts è sovraccarico in questo momento. Riprova tra qualche minuto, oppure scansiona il codice a barre."
+        else -> "Errore Open Food Facts ($code)"
+    }
+
+    /** Ripete la chiamata su errori di rete, 429 e 5xx con backoff 0,7 s → 1,4 s. */
+    private suspend fun <T> withRetry(attempts: Int, block: suspend () -> T): T {
+        var delayMs = 700L
+        repeat(attempts - 1) {
+            try {
+                return block()
+            } catch (e: HttpException) {
+                if (e.code() != 429 && e.code() < 500) throw e
+            } catch (_: IOException) {
+            }
+            kotlinx.coroutines.delay(delayMs)
+            delayMs *= 2
+        }
+        return block()
     }
 
     override suspend fun ensureSaved(food: FoodItem): FoodItem {
