@@ -156,7 +156,9 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
 @Composable
 private fun EnergyCard(s: DailySummary) {
     val e = s.energy
-    val color = statusColor(e.status)
+    // Un giorno futuro senza nulla nel diario non è in deficit: è solo da riempire.
+    val upcoming = s.date.isAfter(LocalDate.now()) && e.consumedKcal == 0.0
+    val color = if (upcoming) NutriColors.Accent else statusColor(e.status)
     SectionCard(title = "Bilancio energetico") {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             EnergyRing(fraction = (e.consumedKcal / e.dynamicTargetKcal).toFloat(), color = color) {
@@ -172,7 +174,7 @@ private fun EnergyCard(s: DailySummary) {
                     colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.18f)),
                 ) {
                     Text(
-                        e.status.label.uppercase(),
+                        if (upcoming) "IN PROGRAMMA" else e.status.label.uppercase(),
                         color = color,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -192,13 +194,13 @@ private fun EnergyCard(s: DailySummary) {
                     )
                 }
                 val net = e.netBalanceVsTdee
-                Text(
+                if (!upcoming) Text(
                     if (net < 0) "Deficit reale: ${abs(net).roundToInt()} kcal" else "Surplus reale: +${net.roundToInt()} kcal",
                     color = if (net < 0) NutriColors.Deficit else NutriColors.Surplus,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "rispetto al dispendio totale (${e.dynamicTdee.roundToInt()} kcal)",
+                    (if (upcoming) "dispendio previsto (" else "rispetto al dispendio totale (") + "${e.dynamicTdee.roundToInt()} kcal)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

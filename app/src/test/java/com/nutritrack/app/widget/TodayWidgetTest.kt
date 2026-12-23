@@ -45,7 +45,7 @@ class TodayWidgetTest {
     @Test
     fun showsWhatIsLeftAfterDinnerOut() {
         val c = content()
-        val v = render(c, 200)
+        val v = render(c, 220)
         assertEquals("594 kcal restano", v.text(R.id.widget_main))
         assertEquals("Già in conto: Pizzeria", v.text(R.id.widget_sub))
         assertEquals("+150 ml", v.text(R.id.widget_water))
@@ -55,8 +55,8 @@ class TodayWidgetTest {
 
     @Test
     fun adaptsToHeightAndMissingProfile() {
-        assertEquals(View.GONE, render(content(), 120).findViewById<View>(R.id.widget_macros).visibility)
+        assertEquals(View.GONE, render(content(), 140).findViewById<View>(R.id.widget_macros).visibility)
         assertEquals("594 kcal restano", render(content(), 60).text(R.id.widget_main))
-        listOf(60, 120, 200).forEach { assertTrue(render(null, it).text(R.id.widget_sub).startsWith("Apri l'app")) }
+        listOf(60, 140, 220).forEach { assertTrue(render(null, it).text(R.id.widget_sub).startsWith("Apri l'app")) }
     }
 }

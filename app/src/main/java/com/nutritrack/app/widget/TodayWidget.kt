@@ -74,8 +74,8 @@ data class WidgetContent(
 )
 
 object TodayWidget {
-    private const val MEDIUM_MIN_DP = 110
-    private const val FULL_MIN_DP = 180
+    private const val MEDIUM_MIN_DP = 135
+    private const val FULL_MIN_DP = 215
 
     private fun ids(context: Context): IntArray =
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java))
