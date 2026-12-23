@@ -163,8 +163,10 @@ data class DailyEnergy(
     val stepsBonusKcal: Double,
     val consumedKcal: Double,
     val status: EnergyStatus,
+    /** Kcal tolte oggi per recuperare uno sforo dei giorni scorsi. */
+    val recoveryKcal: Double = 0.0,
 ) {
-    val dynamicTargetKcal: Double get() = baseTargetKcal + exerciseKcal + stepsBonusKcal
+    val dynamicTargetKcal: Double get() = baseTargetKcal + exerciseKcal + stepsBonusKcal - recoveryKcal
     val dynamicTdee: Double get() = tdee + exerciseKcal + stepsBonusKcal
     /** Negativo = deficit reale rispetto al dispendio totale del giorno. */
     val netBalanceVsTdee: Double get() = consumedKcal - dynamicTdee
@@ -200,4 +202,10 @@ data class AppSettings(
     val waterIntervalMin: Int = 90,
     val waterStartHour: Int = 9,
     val waterEndHour: Int = 21,
+    /** Promemoria serale "Domani che giornata è?". */
+    val eveningEnabled: Boolean = true,
+    val eveningHour: Int = 21,
+    val eveningMinute: Int = 0,
+    /** Recupera gli sfori a piccole quote nei giorni dopo. */
+    val weeklyBudgetEnabled: Boolean = true,
 )

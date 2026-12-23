@@ -34,6 +34,7 @@ import com.nutritrack.app.domain.model.MacroTotals
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.byFrequency
+import com.nutritrack.app.domain.model.orderTips
 import com.nutritrack.app.ui.components.ChipSelector
 import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.theme.NutriColors
@@ -47,10 +48,13 @@ private enum class Size(val label: String, val factor: Double) {
     HUGE("Esagerato", 1.25),
 }
 
-/** Prima si sceglie il locale (i più usati in alto), poi pasto e quantità. */
+/**
+ * Prima si sceglie il locale (i più usati in alto), poi pasto e quantità.
+ * @param date null = giorno della settimana tipo: si salva soltanto
+ */
 @Composable
 fun EatingOutDialog(
-    date: LocalDate,
+    date: LocalDate?,
     usage: List<ChoiceUsage>,
     conditions: HealthConditions,
     editing: PlannedMeal?,
@@ -113,7 +117,7 @@ private fun KindPicker(usage: List<ChoiceUsage>, onDismiss: () -> Unit, onPick: 
 @Composable
 private fun Details(
     kind: EatingOut,
-    date: LocalDate,
+    date: LocalDate?,
     conditions: HealthConditions,
     editing: PlannedMeal?,
     onDismiss: () -> Unit,
@@ -144,12 +148,15 @@ private fun Details(
                 kind.warnings(conditions).forEach { (text, severe) ->
                     Text(text, style = MaterialTheme.typography.labelMedium, color = if (severe) NutriColors.Danger else NutriColors.Surplus)
                 }
+                OrderTipsText(kind, conditions)
                 TextButton(onClick = onBack) { Text("Cambia locale") }
             }
         },
         confirmButton = {
             // Un giorno passato si registra soltanto; oggi si può prenotare o registrare.
-            if (date.isBefore(today)) {
+            if (date == null) {
+                Button(onClick = { macros?.let { onConfirm(kind, slot, it, false) } }, enabled = macros != null) { Text("Salva") }
+            } else if (date.isBefore(today)) {
                 Button(onClick = { macros?.let { onConfirm(kind, slot, it, true) } }, enabled = macros != null) { Text("Registra") }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,3 +173,17 @@ private fun Details(
 
 /** Kcal arrotondate a 10 per ogni taglia. */
 private fun Size.kcal(kind: EatingOut): Int = (kind.macros.kcal * factor / 10).roundToInt() * 10
+
+/** Cosa scegliere e cosa pesa di più in quel tipo di locale. */
+@Composable
+internal fun OrderTipsText(kind: EatingOut, conditions: HealthConditions) {
+    val tips = remember(kind, conditions) { kind.orderTips(conditions) }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (tips.better.isNotEmpty()) {
+            Text("Più leggero", style = MaterialTheme.typography.labelLarge, color = NutriColors.Accent)
+            tips.better.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        }
+        Text("Pesa di più", style = MaterialTheme.typography.labelLarge, color = NutriColors.Surplus)
+        tips.heavier.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+    }
+}

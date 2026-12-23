@@ -174,6 +174,11 @@ data class AppSettingsEntity(
     val waterIntervalMin: Int = 90,
     val waterStartHour: Int = 9,
     val waterEndHour: Int = 21,
+    // v4
+    @ColumnInfo(defaultValue = "1") val eveningEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "21") val eveningHour: Int = 21,
+    @ColumnInfo(defaultValue = "0") val eveningMinute: Int = 0,
+    @ColumnInfo(defaultValue = "1") val weeklyBudgetEnabled: Boolean = true,
 )
 
 // ---- v3: piano giornaliero, pasti fuori, frequenza d'uso ----
@@ -187,6 +192,8 @@ data class DayPlanEntity(
     val sportIntensity: String?,
     val sportMinutes: Int?,
     val sportKcal: Double?,
+    /** v4: true = copiato dalla settimana tipo e mai toccato a mano. */
+    @ColumnInfo(defaultValue = "0") val auto: Boolean = false,
 )
 
 @Entity(tableName = "planned_meals", indices = [Index(value = ["epochDay"])])
@@ -213,4 +220,38 @@ data class ChoiceUsageEntity(
     val choice: String,
     val count: Int,
     val lastUsedAt: Long,
+)
+
+// ---- v4: settimana tipo, ricette fissate, lista della spesa ----
+
+@Entity(tableName = "week_days")
+data class WeekDayEntity(
+    /** 1 = lunedì … 7 = domenica. */
+    @PrimaryKey val dayOfWeek: Int,
+    val type: String,
+    val sportType: String?,
+    val sportIntensity: String?,
+    val sportMinutes: Int?,
+    val sportKcal: Double?,
+)
+
+@Entity(tableName = "week_meals", indices = [Index(value = ["dayOfWeek"])])
+data class WeekMealEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val dayOfWeek: Int,
+    val slot: MealSlot,
+    val kind: String,
+    val kcal: Double,
+)
+
+@Entity(tableName = "menu_picks", primaryKeys = ["epochDay", "slot"])
+data class MenuPickEntity(val epochDay: Long, val slot: MealSlot, val recipe: String)
+
+@Entity(tableName = "shopping_items")
+data class ShoppingItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val grams: Double,
+    val checked: Boolean,
+    val custom: Boolean,
 )

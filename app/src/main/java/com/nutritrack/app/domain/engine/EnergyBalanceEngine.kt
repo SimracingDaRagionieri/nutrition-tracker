@@ -47,8 +47,9 @@ object EnergyBalanceEngine {
         exerciseKcal: Double,
         stepsBonusKcal: Double,
         consumed: MacroTotals,
+        recoveryKcal: Double = 0.0,
     ): DailyEnergy {
-        val dynTarget = base.kcal + exerciseKcal + stepsBonusKcal
+        val dynTarget = base.kcal + exerciseKcal + stepsBonusKcal - recoveryKcal
         return DailyEnergy(
             baseTargetKcal = base.kcal,
             tdee = base.tdee,
@@ -56,6 +57,7 @@ object EnergyBalanceEngine {
             stepsBonusKcal = stepsBonusKcal,
             consumedKcal = consumed.kcal,
             status = status(consumed.kcal, dynTarget),
+            recoveryKcal = recoveryKcal,
         )
     }
 

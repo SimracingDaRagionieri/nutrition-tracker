@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +52,7 @@ import kotlin.math.roundToInt
 
 /** Il piano del giorno: che giornata è, sport previsto e pasti fuori già messi in conto. */
 @Composable
-fun DayPlanCard(s: DailySummary, usage: List<ChoiceUsage>, vm: MainViewModel) {
+fun DayPlanCard(s: DailySummary, usage: List<ChoiceUsage>, vm: MainViewModel, onWeek: () -> Unit) {
     val today = LocalDate.now()
     val past = s.date.isBefore(today)
     var sportDialog by remember { mutableStateOf(false) }
@@ -64,6 +65,7 @@ fun DayPlanCard(s: DailySummary, usage: List<ChoiceUsage>, vm: MainViewModel) {
             past -> "Com'è andata la giornata"
             else -> "Che giornata sarà?"
         },
+        action = { TextButton(onClick = onWeek) { Text("Settimana tipo") } },
     ) {
         ChipSelector(DayType.entries, s.dayType, { it.label }) { t ->
             if (t == DayType.SPORT) sportDialog = true else vm.setDayType(t)
@@ -160,6 +162,7 @@ private fun PlannedMealRow(
     onConfirm: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var tips by rememberSaveable(m.kind) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -176,16 +179,16 @@ private fun PlannedMealRow(
         m.kind.warnings(conditions).filter { it.second }.forEach { (text, _) ->
             Text(text, style = MaterialTheme.typography.labelMedium, color = NutriColors.Danger)
         }
-        if (!future) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onConfirm) { Text("Ho mangiato, registra") }
-            }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!future) TextButton(onClick = onConfirm) { Text("Ho mangiato, registra") }
+            TextButton(onClick = { tips = !tips }) { Text(if (tips) "Nascondi consigli" else "Cosa ordinare") }
         }
+        if (tips) OrderTipsText(m.kind, conditions)
     }
 }
 
 @Composable
-private fun SportDialog(
+internal fun SportDialog(
     initial: PlannedSport?,
     usage: List<ChoiceUsage>,
     weightKg: Double,

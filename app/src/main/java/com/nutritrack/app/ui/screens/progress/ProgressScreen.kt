@@ -277,6 +277,14 @@ private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext:
                 )
             }
         }
+        val balance = r.balanceKcal()
+        if (abs(balance) >= 50) {
+            Text(
+                "Budget della settimana: " + if (balance > 0) "${balance.roundToInt()} kcal oltre" else "${abs(balance).roundToInt()} kcal di margine",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (balance > 0) NutriColors.Surplus else NutriColors.OnTarget,
+            )
+        }
         val deficitDays = r.days.count { it.logged && it.status == EnergyStatus.DEFICIT }
         val surplusDays = r.days.count { it.logged && it.status == EnergyStatus.SURPLUS }
         Text(

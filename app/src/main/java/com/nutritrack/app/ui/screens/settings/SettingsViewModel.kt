@@ -43,6 +43,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         )
         c.settingsRepository.saveSettings(fixed)
         c.reminderScheduler.scheduleWater(fixed)
+        c.reminderScheduler.scheduleEvening(fixed)
     }
 
     private val _exporting = kotlinx.coroutines.flow.MutableStateFlow(false)

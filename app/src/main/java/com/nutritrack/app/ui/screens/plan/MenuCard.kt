@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +35,7 @@ import kotlin.math.roundToInt
 
 /** Ricette consigliate per ciò che resta della giornata, con porzioni già su misura. */
 @Composable
-fun MenuCard(s: DailySummary, menu: List<MenuMeal>, vm: MainViewModel) {
+fun MenuCard(s: DailySummary, menu: List<MenuMeal>, vm: MainViewModel, onShopping: () -> Unit) {
     SectionCard(
         title = "Menù consigliato",
         action = { Icon(Icons.Filled.Restaurant, null, tint = NutriColors.Accent) },
@@ -44,7 +47,7 @@ fun MenuCard(s: DailySummary, menu: List<MenuMeal>, vm: MainViewModel) {
         )
         menu.forEach { m ->
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            MenuRow(m, onChange = { vm.changeMenuMeal(m.slot) }, onAdd = { vm.addMenuMeal(m) })
+            MenuRow(m, onChange = { vm.changeMenuMeal(m) }, onSave = { vm.saveMenuMeal(m) }, onAdd = { vm.addMenuMeal(m) })
         }
         if (s.reserved.kcal > 0 && s.restKcal < s.menuBudget.kcal - 1) {
             Text(
@@ -52,6 +55,10 @@ fun MenuCard(s: DailySummary, menu: List<MenuMeal>, vm: MainViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = NutriColors.Surplus,
             )
+        }
+        OutlinedButton(onClick = onShopping, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.ShoppingCart, null)
+            Text("  Lista della spesa")
         }
     }
 }
@@ -68,7 +75,7 @@ private fun intro(s: DailySummary): String {
 }
 
 @Composable
-private fun MenuRow(m: MenuMeal, onChange: () -> Unit, onAdd: () -> Unit) {
+private fun MenuRow(m: MenuMeal, onChange: () -> Unit, onSave: () -> Unit, onAdd: () -> Unit) {
     var open by rememberSaveable(m.slot, m.key) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clickable { open = !open }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -90,7 +97,8 @@ private fun MenuRow(m: MenuMeal, onChange: () -> Unit, onAdd: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            if (m.hasAlternatives) IconButton(onClick = onChange) { Icon(Icons.Filled.Refresh, "Cambia ricetta per ${m.slot.label}") }
+            if (!m.mine) IconButton(onClick = onSave) { Icon(Icons.Filled.BookmarkBorder, "Salva ${m.name} tra i tuoi pasti") }
+            if (m.nextKey != null) IconButton(onClick = onChange) { Icon(Icons.Filled.Refresh, "Cambia ricetta per ${m.slot.label}") }
             FilledTonalButton(onClick = onAdd) { Text("Aggiungi") }
         }
         if (!open && m.method != null) {

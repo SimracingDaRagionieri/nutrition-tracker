@@ -18,6 +18,8 @@ import com.nutritrack.app.data.local.entity.MealReminderEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
 import com.nutritrack.app.data.local.entity.UserProfileEntity
+import com.nutritrack.app.data.local.entity.WeekDayEntity
+import com.nutritrack.app.data.local.entity.WeekMealEntity
 import com.nutritrack.app.data.local.entity.WeightEntity
 import com.nutritrack.app.data.remote.OffProduct
 import com.nutritrack.app.domain.model.ActivityEntry
@@ -36,7 +38,10 @@ import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.domain.model.RecipeItem
 import com.nutritrack.app.domain.model.TargetOverrides
 import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.domain.model.WeekDay
+import com.nutritrack.app.domain.model.WeekMeal
 import com.nutritrack.app.domain.model.WeightEntry
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 fun UserProfileEntity.toDomain() = UserProfile(
@@ -122,19 +127,36 @@ fun HealthDailyEntity.toDomain() = HealthDaily(LocalDate.ofEpochDay(epochDay), s
 fun MealReminderEntity.toDomain() = MealReminder(slot, hour, minute, enabled)
 fun MealReminder.toEntity() = MealReminderEntity(slot, hour, minute, enabled)
 
-fun AppSettingsEntity.toDomain() = AppSettings(glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour)
-fun AppSettings.toEntity() = AppSettingsEntity(1, glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour)
+fun AppSettingsEntity.toDomain() = AppSettings(
+    glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour,
+    eveningEnabled, eveningHour, eveningMinute, weeklyBudgetEnabled,
+)
 
-fun DayPlanEntity.toDomain(): DayPlan {
-    val sport = SportType.entries.firstOrNull { it.name == sportType }
-    return DayPlan(
-        date = LocalDate.ofEpochDay(epochDay),
-        type = DayType.of(type),
-        sport = sport?.let {
-            PlannedSport(it, Intensity.entries.firstOrNull { i -> i.name == sportIntensity } ?: Intensity.MODERATE, sportMinutes ?: 60, sportKcal)
-        },
-    )
-}
+fun AppSettings.toEntity() = AppSettingsEntity(
+    1, glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour,
+    eveningEnabled, eveningHour, eveningMinute, weeklyBudgetEnabled,
+)
+
+private fun sportOf(type: String?, intensity: String?, minutes: Int?, kcal: Double?): PlannedSport? =
+    SportType.entries.firstOrNull { it.name == type }?.let {
+        PlannedSport(it, Intensity.entries.firstOrNull { i -> i.name == intensity } ?: Intensity.MODERATE, minutes ?: 60, kcal)
+    }
+
+fun DayPlanEntity.toDomain() = DayPlan(
+    LocalDate.ofEpochDay(epochDay), DayType.of(type), sportOf(sportType, sportIntensity, sportMinutes, sportKcal),
+)
+
+fun WeekDayEntity.toPlan() = WeekDay(
+    DayOfWeek.of(dayOfWeek), DayType.of(type), sportOf(sportType, sportIntensity, sportMinutes, sportKcal),
+)
+
+fun WeekDay.toEntity() = WeekDayEntity(
+    dayOfWeek = day.value, type = type.name, sportType = sport?.type?.name, sportIntensity = sport?.intensity?.name,
+    sportMinutes = sport?.durationMin, sportKcal = sport?.manualKcal,
+)
+
+fun WeekMealEntity.toDomain(): WeekMeal = EatingOut.of(kind).let { k -> WeekMeal(slot, k, k.macros.scaled(kcal / k.macros.kcal)) }
+fun WeekMeal.toEntity(dayOfWeek: Int) = WeekMealEntity(dayOfWeek = dayOfWeek, slot = slot, kind = kind.name, kcal = macros.kcal)
 
 fun DayPlan.toEntity() = DayPlanEntity(
     epochDay = date.toEpochDay(), type = type.name, sportType = sport?.type?.name, sportIntensity = sport?.intensity?.name,

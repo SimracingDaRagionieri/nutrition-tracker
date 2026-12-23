@@ -32,7 +32,7 @@ class TodayWidgetTest {
     private fun content() = TodayWidget.content(
         DailySummaryUseCase.build(
             today, profile, emptyList(), emptyList(), 300, null, null,
-            listOf(EatingOut.PIZZERIA.let { PlannedMeal(1, today, it.defaultSlot, it, it.label, it.macros) }), today,
+            listOf(EatingOut.PIZZERIA.let { PlannedMeal(1, today, it.defaultSlot, it, it.label, it.macros) }), today = today,
         ),
         "Pranzo: Insalatona di pollo", 150, 13,
     )

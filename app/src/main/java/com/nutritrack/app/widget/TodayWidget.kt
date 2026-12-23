@@ -15,8 +15,6 @@ import com.nutritrack.app.MainActivity
 import com.nutritrack.app.NutriApp
 import com.nutritrack.app.R
 import com.nutritrack.app.di.AppContainer
-import com.nutritrack.app.domain.engine.DayPlanner
-import com.nutritrack.app.domain.engine.MenuPlanner
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.notifications.QuickActionReceiver
@@ -106,12 +104,7 @@ object TodayWidget {
     private suspend fun load(c: AppContainer): WidgetContent? {
         val s = c.dailySummary(LocalDate.now()).first() ?: return null
         val hour = LocalTime.now().hour
-        val menu = MenuPlanner.plan(
-            s.menuBudget, s.targets.kcal,
-            DayPlanner.openSlots(s.entries.values.flatten(), s.plannedMeals, s.date, s.date, hour),
-            MenuPlanner.candidates(c.foodRepository.observeAll().first(), c.diaryRepository.observeRecipes().first(), s.profile.conditions),
-            s.date, s.profile.conditions,
-        ).firstOrNull()
+        val menu = c.menuBuilder.forDay(s).firstOrNull()
         return content(s, menu?.let { "${it.slot.label}: ${it.name}" }, c.settingsRepository.settings().glassMl, hour)
     }
 

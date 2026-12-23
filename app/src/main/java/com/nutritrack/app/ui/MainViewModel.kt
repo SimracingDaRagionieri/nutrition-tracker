@@ -7,8 +7,9 @@ import com.nutritrack.app.di.AppContainer
 import com.nutritrack.app.domain.engine.ActivityCalculator
 import com.nutritrack.app.domain.engine.DayPlanner
 import com.nutritrack.app.domain.engine.GapFillerEngine
+import com.nutritrack.app.domain.engine.Habit
+import com.nutritrack.app.domain.engine.HabitFinder
 import com.nutritrack.app.domain.engine.MenuMeal
-import com.nutritrack.app.domain.engine.MenuPlanner
 import com.nutritrack.app.domain.engine.WeightTrend
 import com.nutritrack.app.domain.model.ActivityEntry
 import com.nutritrack.app.domain.model.ActivitySource
@@ -23,6 +24,7 @@ import com.nutritrack.app.domain.model.MacroTotals
 import com.nutritrack.app.domain.model.Intensity
 import com.nutritrack.app.domain.model.PregnancyFoodSafety
 import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.MenuPick
 import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.PlannedSport
 import com.nutritrack.app.domain.model.Recipe
@@ -104,26 +106,12 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Quante volte è stato chiesto "Cambia" per ogni fascia del giorno. */
-    private val menuShifts = MutableStateFlow<Map<Pair<LocalDate, MealSlot>, Int>>(emptyMap())
-
     /** Ricette proposte per le fasce ancora aperte; null = in preparazione. */
     val menu: StateFlow<List<MenuMeal>?> = combine(
-        summary, c.foodRepository.observeAll(), c.diaryRepository.observeRecipes(), menuShifts,
-    ) { s, foods, saved, shifts ->
-        if (s == null) return@combine null
-        val slots = DayPlanner.openSlots(
-            s.entries.values.flatten(), s.plannedMeals, s.date, LocalDate.now(), LocalTime.now().hour,
-        )
-        MenuPlanner.plan(
-            budget = s.menuBudget,
-            dayTargetKcal = s.targets.kcal,
-            slots = slots,
-            candidates = MenuPlanner.candidates(foods, saved, s.profile.conditions),
-            date = s.date,
-            conditions = s.profile.conditions,
-            shifts = shifts.filterKeys { it.first == s.date }.mapKeys { it.key.second },
-        )
+        summary, c.foodRepository.observeAll(), c.diaryRepository.observeRecipes(),
+        _date.flatMapLatest { c.planRepository.observePicks(it) },
+    ) { s, foods, saved, picks ->
+        if (s == null) null else c.menuBuilder.build(s, foods, saved, picks.filter { it.date == s.date })
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -242,7 +230,7 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
         val meal = PlannedMeal(id, _date.value, slot, kind, kind.label, macros)
         if (eaten) {
             c.planRepository.logMeal(meal)
-            if (id != 0L) c.planRepository.deleteMeal(id)
+            if (id != 0L) c.planRepository.deleteMeal(meal)
         } else {
             c.planRepository.saveMeal(meal)
         }
@@ -251,23 +239,50 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun confirmEatingOut(meal: PlannedMeal) = viewModelScope.launch {
-        c.planRepository.confirmMeal(meal.id)
+        c.planRepository.confirmMeal(meal)
         say("${meal.name} registrato nel diario")
     }
 
-    fun deleteEatingOut(meal: PlannedMeal) = viewModelScope.launch { c.planRepository.deleteMeal(meal.id) }
+    fun deleteEatingOut(meal: PlannedMeal) = viewModelScope.launch { c.planRepository.deleteMeal(meal) }
 
     // ---- Menù consigliato ----
-    fun changeMenuMeal(slot: MealSlot) {
-        val key = _date.value to slot
-        menuShifts.value = menuShifts.value + (key to (menuShifts.value[key] ?: 0) + 1)
+    fun changeMenuMeal(meal: MenuMeal) = viewModelScope.launch {
+        val next = meal.nextKey ?: return@launch
+        c.planRepository.savePicks(listOf(MenuPick(_date.value, meal.slot, next)))
     }
 
     fun addMenuMeal(meal: MenuMeal) = viewModelScope.launch {
         c.diaryRepository.addItems(_date.value, meal.slot, meal.items)
-        if (meal.mine) c.usageRepository.markUsed(ChoiceGroup.RECIPE, meal.key.removePrefix("mine:"))
+        if (meal.key.startsWith("mine:")) c.usageRepository.markUsed(ChoiceGroup.RECIPE, meal.key.removePrefix("mine:"))
         say("${meal.name} aggiunto a ${meal.slot.label}")
     }
+
+    fun saveMenuMeal(meal: MenuMeal) = viewModelScope.launch {
+        c.diaryRepository.saveRecipe(meal.name, meal.slot, meal.items)
+        say("${meal.name} salvato tra i tuoi pasti")
+    }
+
+    // ---- Pasti abituali ----
+    /** Pasto che si ripete spesso e non è ancora salvato. */
+    val habit: StateFlow<Habit?> = combine(
+        c.diaryRepository.observeBetween(LocalDate.now().minusDays(HABIT_DAYS), LocalDate.now()),
+        c.diaryRepository.observeRecipes(), c.usageRepository.observe(),
+    ) { entries, saved, used ->
+        HabitFinder.find(entries, saved, used.filter { it.group == ChoiceGroup.HABIT_DISMISSED }.map { it.key }.toSet()).firstOrNull()
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun saveHabit(h: Habit, name: String) = viewModelScope.launch {
+        val clean = name.trim().ifEmpty { h.slot.label }
+        c.diaryRepository.saveRecipe(clean, h.slot, h.items)
+        say("$clean salvato: da ora lo aggiungi con un tocco")
+    }
+
+    fun dismissHabit(h: Habit) = viewModelScope.launch { c.usageRepository.markUsed(ChoiceGroup.HABIT_DISMISSED, h.signature) }
+
+    /** Inserisce un pasto salvato nella sua fascia abituale. */
+    fun addPreset(recipe: Recipe) = addRecipe(recipe.defaultSlot ?: slotForNow(), recipe)
 
     // ---- Acqua & peso ----
     fun addWater(ml: Int) = viewModelScope.launch {
@@ -396,5 +411,6 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     companion object {
         /** Fin dove si può pianificare in anticipo. */
         const val PLAN_AHEAD_DAYS = 14L
+        private const val HABIT_DAYS = 30L
     }
 }

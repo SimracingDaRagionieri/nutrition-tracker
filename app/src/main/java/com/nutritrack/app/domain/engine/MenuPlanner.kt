@@ -34,8 +34,8 @@ data class MenuMeal(
     val totals: MacroTotals,
     val method: String?,
     val mine: Boolean,
-    /** Ci sono altre proposte per questa fascia. */
-    val hasAlternatives: Boolean,
+    /** Prossima proposta per questa fascia; null = non ce ne sono altre. */
+    val nextKey: String?,
 )
 
 /**
@@ -70,9 +70,11 @@ object MenuPlanner {
                 if (!allowed(f, f.name)) return@mapNotNull null
                 MenuCandidate.Portion(RecipeItem(f.id, f.name, i.grams, f.macrosFor(i.grams)), i.step)
             }
-            MenuCandidate("book:${r.name}", r.name, r.slots, items, r.method, mine = false)
+            MenuCandidate("book:${r.name}", r.name, r.slots, items, r.method, mine = saved.any { it.sameAs(r.name, items) })
         }
         val mine = saved.mapNotNull { r ->
+            // Una ricetta del ricettario salvata tra i preferiti non va proposta due volte.
+            if (book.any { r.sameAs(it.name, it.items) }) return@mapNotNull null
             // Le stime dei pasti fuori (grammi = 0) non sono ricette da riproporre.
             if (r.items.isEmpty() || r.totals.kcal <= 0 || r.items.any { it.grams <= 0 }) return@mapNotNull null
             if (r.items.any { !allowed(byId[it.foodId], it.name) }) return@mapNotNull null
@@ -84,6 +86,9 @@ object MenuPlanner {
         return mine + book
     }
 
+    private fun Recipe.sameAs(bookName: String, bookItems: List<MenuCandidate.Portion>) =
+        name == bookName && items.map { it.name }.toSet() == bookItems.map { it.item.name }.toSet()
+
     private fun similarSlots(s: MealSlot): Set<MealSlot> = when (s) {
         in SNACKS -> SNACKS
         MealSlot.LUNCH, MealSlot.DINNER -> setOf(MealSlot.LUNCH, MealSlot.DINNER)
@@ -92,7 +97,8 @@ object MenuPlanner {
 
     /**
      * @param budget macro da riempire (kcal già al netto dei pasti fuori)
-     * @param shifts quante volte l'utente ha chiesto un'altra proposta, per fascia
+     * @param picks ricette già scelte dall'utente o fissate dalla lista della spesa
+     * @param avoid ricette dei giorni vicini, da non ripetere se c'è di meglio
      */
     fun plan(
         budget: MacroTotals,
@@ -101,7 +107,8 @@ object MenuPlanner {
         candidates: List<MenuCandidate>,
         date: LocalDate,
         conditions: HealthConditions,
-        shifts: Map<MealSlot, Int> = emptyMap(),
+        picks: Map<MealSlot, String> = emptyMap(),
+        avoid: Set<String> = emptySet(),
     ): List<MenuMeal> {
         if (budget.kcal < 100) return emptyList()
         // Con poche kcal meglio pochi pasti veri che tante briciole.
@@ -116,6 +123,7 @@ object MenuPlanner {
         var left = budget
         val used = mutableSetOf<String>()
         val out = mutableListOf<MenuMeal>()
+        fun reservedKeys(s: MealSlot) = picks.filterKeys { it != s && it in open }.values
         open.forEachIndexed { i, slot ->
             val share = weight(slot) / open.drop(i).sumOf { weight(it) }
             // Nessun pasto da solo supera il 45% della giornata, anche se è l'unico rimasto.
@@ -123,12 +131,17 @@ object MenuPlanner {
             val target = left.scaled(f).positive()
             if (target.kcal < 60) return@forEachIndexed
             val ranked = candidates
-                .filter { (it.slots.isEmpty() || slot in it.slots) && it.key !in used }
+                .filter { (it.slots.isEmpty() || slot in it.slots) && it.key !in used && it.key !in reservedKeys(slot) }
                 .mapNotNull { fit(it, target, slot, date, conditions) }
-                .sortedBy { it.second }
+                .sortedBy { it.second + if (it.first.key in avoid) 0.8 else 0.0 }
                 .take(ALTERNATIVES)
-            if (ranked.isEmpty()) return@forEachIndexed
-            val pick = ranked[(shifts[slot] ?: 0) % ranked.size].first.copy(hasAlternatives = ranked.size > 1)
+                .map { it.first }
+            // Una ricetta già fissata vale anche se non è più tra le prime, purché stia nelle kcal.
+            val chosen = picks[slot]?.let { k ->
+                candidates.firstOrNull { it.key == k && it.key !in used }?.let { fit(it, target, slot, date, conditions)?.first }
+            } ?: ranked.firstOrNull() ?: return@forEachIndexed
+            val next = (ranked.indexOfFirst { it.key == chosen.key } + 1).let { ranked.getOrNull(it) ?: ranked.firstOrNull() }
+            val pick = chosen.copy(nextKey = next?.key?.takeIf { it != chosen.key })
             used += pick.key
             left -= pick.totals
             out += pick
@@ -152,7 +165,7 @@ object MenuPlanner {
                 if (cond.limitSalt) s += max(0.0, totals.salt - 1.5) * 1.5
                 if (cond.hasDiabetes) s += max(0.0, totals.sugars - 20.0) * 0.05
                 if (best == null || s < best.second) {
-                    best = MenuMeal(slot, c.key, c.name, items, totals, c.method, c.mine, false) to s
+                    best = MenuMeal(slot, c.key, c.name, items, totals, c.method, c.mine, null) to s
                 }
             }
             tenths++

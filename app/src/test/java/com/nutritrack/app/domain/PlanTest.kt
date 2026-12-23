@@ -32,6 +32,11 @@ import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.byFrequency
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.domain.usecase.DailySummaryUseCase
+import com.nutritrack.app.domain.engine.WeeklyBudget
+import com.nutritrack.app.domain.engine.HabitFinder
+import com.nutritrack.app.domain.engine.NutritionCalculator
+import com.nutritrack.app.domain.model.Recipe
+import com.nutritrack.app.domain.model.orderTips
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -68,14 +73,15 @@ class PlanTest {
     private fun day(
         plan: DayPlan? = null, acts: List<ActivityEntry> = emptyList(), entries: List<MealEntry> = emptyList(),
         meals: List<PlannedMeal> = emptyList(), steps: Long? = null, date: LocalDate = today, profile: UserProfile = me,
+        previous: List<WeeklyBudget.DayBalance> = emptyList(),
     ): DailySummary = DailySummaryUseCase.build(
-        date, profile, entries, acts, 0, steps?.let { HealthDaily(date, it, 0.0) }, plan, meals, today,
+        date, profile, entries, acts, 0, steps?.let { HealthDaily(date, it, 0.0) }, plan, meals, previous, today,
     )
 
-    private fun menu(s: DailySummary, hour: Int = 7, shifts: Map<MealSlot, Int> = emptyMap()) = MenuPlanner.plan(
+    private fun menu(s: DailySummary, hour: Int = 7, picks: Map<MealSlot, String> = emptyMap()) = MenuPlanner.plan(
         s.menuBudget, s.targets.kcal,
         DayPlanner.openSlots(s.entries.values.flatten(), s.plannedMeals, s.date, today, hour),
-        candidates(s.profile.conditions), s.date, s.profile.conditions, shifts,
+        candidates(s.profile.conditions), s.date, s.profile.conditions, picks,
     )
 
     @Test
@@ -172,8 +178,10 @@ class PlanTest {
     fun menuAlternativeChangesOnlyOnRequest() {
         val s = day()
         assertEquals(menu(s).map { it.key }, menu(s).map { it.key })
-        val changed = menu(s, shifts = mapOf(MealSlot.LUNCH to 1))
-        assertNotEquals(menu(s).first { it.slot == MealSlot.LUNCH }.key, changed.first { it.slot == MealSlot.LUNCH }.key)
+        val lunch = menu(s).first { it.slot == MealSlot.LUNCH }
+        val changed = menu(s, picks = mapOf(MealSlot.LUNCH to lunch.nextKey!!))
+        assertEquals(lunch.nextKey, changed.first { it.slot == MealSlot.LUNCH }.key)
+        assertNotEquals(lunch.key, lunch.nextKey)
     }
 
     @Test
@@ -209,5 +217,64 @@ class PlanTest {
         val o = SportType.entries.byFrequency(usage, ChoiceGroup.SPORT) { it.name }
         assertEquals(listOf(SportType.RUNNING, SportType.SWIMMING, SportType.YOGA, SportType.FUNCTIONAL), o.take(4))
         assertEquals(SportType.entries.size, o.size)
+    }
+
+    private fun over(daysAgo: Long, kcal: Double) = WeeklyBudget.DayBalance(today.minusDays(daysAgo), 2200 + kcal, 2200.0)
+
+    @Test
+    fun excessIsRecoveredGently() {
+        val full = day()
+        val s = day(previous = listOf(over(1, 1000.0)))
+        assertEquals(200.0, s.energy.recoveryKcal, 0.01)
+        assertEquals(full.targets.kcal - 200, s.targets.kcal, 0.01)
+        assertEquals(s.targets.kcal, s.energy.dynamicTargetKcal, 0.01)
+        assertEquals(full.targets.protein, s.targets.protein, 0.01)
+        assertEquals(listOf(today.minusDays(1)), s.recoveryFrom)
+        // Uno sforo enorme resta nei limiti; uno vecchio, piccolo o già compensato non conta.
+        assertTrue(day(previous = (1L..5L).map { over(it, 3000.0) }).energy.recoveryKcal <= WeeklyBudget.MAX_CUT_KCAL)
+        assertEquals(0.0, day(previous = listOf(over(6, 3000.0))).energy.recoveryKcal, 0.0)
+        assertEquals(0.0, day(previous = listOf(over(1, 60.0))).energy.recoveryKcal, 0.0)
+        assertEquals(0.0, day(previous = listOf(over(2, 1000.0), over(1, -1000.0))).energy.recoveryKcal, 0.0)
+        // Chi ha solo mangiato meno non deve mangiare di più.
+        assertEquals(0.0, day(previous = listOf(over(1, -500.0))).energy.recoveryKcal, 0.0)
+    }
+
+    @Test
+    fun recoveryRespectsSafetyLimits() {
+        val previous = (1L..5L).map { over(it, 3000.0) }
+        listOf(
+            HealthConditions(diabetes = DiabetesType.TYPE_2),
+            HealthConditions(pregnancy = PregnancyStatus.entries.first { it.isActive }),
+        ).forEach { assertEquals(0.0, day(profile = me.copy(conditions = it), previous = previous).energy.recoveryKcal, 0.0) }
+        // Target già vicino al minimo: non si scende sotto.
+        val low = me.copy(sex = Sex.FEMALE, weightKg = 52.0, heightCm = 160.0, goalAdjustmentKcal = -800)
+        val sedentary = DayPlan(today, DayType.SEDENTARY)
+        val s = day(sedentary, profile = low, previous = previous)
+        val floor = NutritionCalculator.minimumKcal(low, s.baseTargets.bmr)
+        assertTrue("${s.targets.kcal} < $floor", s.targets.kcal >= minOf(floor, day(sedentary, profile = low).targets.kcal) - 0.01)
+    }
+
+    @Test
+    fun repeatedMealIsProposedOnce() {
+        fun meal(daysAgo: Long, grams: Double) = listOf("Skyr", "Fiocchi d'avena").map {
+            MealEntry(0, today.minusDays(daysAgo), MealSlot.BREAKFAST, null, it, grams, MacroTotals(kcal = grams))
+        }
+        val twice = meal(3, 100.0) + meal(2, 100.0)
+        assertTrue(HabitFinder.find(twice, emptyList(), emptySet()).isEmpty())
+        val h = HabitFinder.find(twice + meal(1, 150.0), emptyList(), emptySet()).single()
+        assertEquals(3, h.times)
+        assertEquals(150.0, h.items.first().grams, 0.0)
+        assertTrue(HabitFinder.find(twice + meal(1, 150.0), emptyList(), setOf(h.signature)).isEmpty())
+        val saved = Recipe(1, "Colazione", MealSlot.BREAKFAST, h.items.reversed())
+        assertTrue(HabitFinder.find(twice + meal(1, 150.0), listOf(saved), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun everyVenueHasOrderTips() = EatingOut.entries.forEach {
+        val t = it.orderTips(HealthConditions())
+        assertTrue(it.name, t.better.isNotEmpty() && t.heavier.isNotEmpty())
+        // Con una gravidanza niente pesce crudo tra i consigli.
+        val safe = it.orderTips(HealthConditions(pregnancy = PregnancyStatus.entries.first { p -> p.isPregnant }))
+        assertTrue(it.name, safe.better.none { x -> x.contains("sashimi", true) })
     }
 }

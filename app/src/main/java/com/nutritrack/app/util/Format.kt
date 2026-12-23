@@ -26,3 +26,6 @@ fun LocalDate.short(): String = format(shortFormatter)
 
 /** Parsing tollerante di numeri con virgola o punto. */
 fun String.toDoubleSafe(): Double? = trim().replace(',', '.').toDoubleOrNull()
+
+/** "lunedì" */
+fun LocalDate.weekdayName(): String = dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, IT)

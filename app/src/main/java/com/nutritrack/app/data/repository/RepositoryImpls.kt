@@ -1,13 +1,16 @@
 package com.nutritrack.app.data.repository
 
+import androidx.room.withTransaction
 import com.nutritrack.app.data.local.AppDatabase
 import com.nutritrack.app.data.local.SeedData
 import com.nutritrack.app.data.local.entity.ActivityEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
+import com.nutritrack.app.data.local.entity.MenuPickEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
+import com.nutritrack.app.data.local.entity.ShoppingItemEntity
 import com.nutritrack.app.data.local.entity.WaterEntity
 import com.nutritrack.app.data.local.entity.WeightEntity
 import com.nutritrack.app.data.remote.OpenFoodFactsApi
@@ -16,15 +19,19 @@ import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.ChoiceGroup
 import com.nutritrack.app.domain.model.ChoiceUsage
 import com.nutritrack.app.domain.model.DayPlan
+import com.nutritrack.app.domain.model.DayType
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.MenuPick
 import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.domain.model.RecipeItem
+import com.nutritrack.app.domain.model.ShoppingItem
 import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.domain.model.WeekDay
 import com.nutritrack.app.domain.model.WeightEntry
 import com.nutritrack.app.domain.repository.ActivityRepository
 import com.nutritrack.app.domain.repository.BodyRepository
@@ -35,14 +42,17 @@ import com.nutritrack.app.domain.repository.PlanRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
 import com.nutritrack.app.domain.repository.RemoteResult
 import com.nutritrack.app.domain.repository.SettingsRepository
+import com.nutritrack.app.domain.repository.ShoppingRepository
 import com.nutritrack.app.domain.repository.UsageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
+import java.time.DayOfWeek
 import java.time.LocalDate
 
 class ProfileRepositoryImpl(private val db: AppDatabase) : ProfileRepository {
@@ -158,6 +168,9 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
     override fun observeDay(date: LocalDate): Flow<List<MealEntry>> =
         meals.observeDay(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
 
+    override fun observeBetween(from: LocalDate, to: LocalDate): Flow<List<MealEntry>> =
+        meals.observeBetween(from.toEpochDay(), to.toEpochDay()).map { l -> l.map { it.toDomain() } }
+
     override suspend fun entriesBetween(from: LocalDate, to: LocalDate): List<MealEntry> =
         meals.between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
 
@@ -238,6 +251,19 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
         return true
     }
 
+    override suspend fun saveRecipe(name: String, slot: MealSlot, items: List<RecipeItem>) {
+        recipes.insertWithItems(
+            RecipeEntity(name = name.trim(), defaultSlot = slot.name),
+            items.map {
+                val m = it.macros
+                RecipeItemEntity(
+                    recipeId = 0, foodId = it.foodId, name = it.name, grams = it.grams,
+                    kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat, fiber = m.fiber, sugars = m.sugars, salt = m.salt,
+                )
+            },
+        )
+    }
+
     override suspend fun addRecipe(date: LocalDate, slot: MealSlot, recipeId: Long) {
         val items = recipes.items(recipeId)
         val now = System.currentTimeMillis()
@@ -255,22 +281,122 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
     override suspend fun deleteRecipe(recipeId: Long) = recipes.delete(recipeId)
 }
 
-class PlanRepositoryImpl(private val db: AppDatabase) : PlanRepository {
+class PlanRepositoryImpl(private val db: AppDatabase, private val today: () -> LocalDate = LocalDate::now) : PlanRepository {
     private val dao get() = db.planDao()
 
-    override fun observePlan(date: LocalDate): Flow<DayPlan?> = dao.observePlan(date.toEpochDay()).map { it?.toDomain() }
-    override suspend fun plansBetween(from: LocalDate, to: LocalDate): List<DayPlan> =
-        dao.plansBetween(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
-    override suspend fun savePlan(plan: DayPlan) = dao.upsertPlan(plan.toEntity())
+    // ---- Lettura: il giorno salvato vince, altrimenti (da oggi in poi) vale la settimana tipo ----
+    override fun observePlan(date: LocalDate): Flow<DayPlan?> =
+        combine(dao.observePlan(date.toEpochDay()), dao.observeMeals(date.toEpochDay()), observeWeek()) { row, meals, week ->
+            row?.toDomain() ?: if (meals.isEmpty()) template(week, date)?.toPlan(date) else null
+        }
+
     override fun observeMeals(date: LocalDate): Flow<List<PlannedMeal>> =
-        dao.observeMeals(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
-    override suspend fun mealsFor(date: LocalDate): List<PlannedMeal> = dao.meals(date.toEpochDay()).map { it.toDomain() }
-    override suspend fun saveMeal(meal: PlannedMeal) = dao.upsertMeal(meal.toEntity())
-    override suspend fun deleteMeal(id: Long) = dao.deleteMeal(id)
-    override suspend fun confirmMeal(id: Long) {
-        dao.meal(id)?.let { dao.confirm(id, it.toMealEntry()) }
+        combine(dao.observePlan(date.toEpochDay()), dao.observeMeals(date.toEpochDay()), observeWeek()) { row, meals, week ->
+            if (row != null || meals.isNotEmpty()) meals.map { it.toDomain() } else template(week, date)?.toMeals(date).orEmpty()
+        }
+
+    override suspend fun plansBetween(from: LocalDate, to: LocalDate): List<DayPlan> {
+        val rows = dao.plansBetween(from.toEpochDay(), to.toEpochDay()).associate { it.epochDay to it.toDomain() }
+        val week = observeWeek().first()
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
+            .mapNotNull { rows[it.toEpochDay()] ?: template(week, it)?.toPlan(it) }.toList()
     }
+
+    override suspend fun mealsFor(date: LocalDate): List<PlannedMeal> = observeMeals(date).first()
+
+    private fun template(week: List<WeekDay>, date: LocalDate): WeekDay? =
+        if (date.isBefore(today())) null else week.firstOrNull { it.day == date.dayOfWeek && !it.isEmpty }
+
+    private fun WeekDay.toPlan(date: LocalDate) = DayPlan(date, type, sport)
+
+    /** Id negativi: pasti ancora solo nel modello, senza una riga propria. */
+    private fun WeekDay.toMeals(date: LocalDate) =
+        meals.mapIndexed { i, m -> PlannedMeal(-(i + 1L), date, m.slot, m.kind, m.kind.label, m.macros) }
+
+    // ---- Scrittura: prima si crea il giorno reale, poi lo si modifica ----
+    private suspend fun createDay(date: LocalDate, auto: Boolean) {
+        val t = template(observeWeek().first(), date)
+        if (t == null && auto) return
+        dao.createDay(
+            (t?.toPlan(date) ?: DayPlan(date, DayType.NORMAL)).toEntity().copy(auto = auto),
+            t?.toMeals(date).orEmpty().map { it.toEntity().copy(id = 0) },
+        )
+        if (!auto) dao.plan(date.toEpochDay())?.takeIf { it.auto }?.let { dao.upsertPlan(it.copy(auto = false)) }
+    }
+
+    /** Dopo [createDay] un pasto del modello ha una riga vera: ne trova l'id. */
+    private suspend fun realId(meal: PlannedMeal): Long =
+        if (meal.id >= 0) meal.id else dao.meals(meal.date.toEpochDay()).getOrNull((-meal.id - 1).toInt())?.id ?: 0L
+
+    override suspend fun materializeToday() {
+        if (dao.meals(today().toEpochDay()).isEmpty()) createDay(today(), auto = true)
+    }
+
+    override suspend fun isDecided(date: LocalDate): Boolean = dao.plan(date.toEpochDay())?.auto == false
+
+    override suspend fun savePlan(plan: DayPlan) = db.withTransaction {
+        createDay(plan.date, auto = false)
+        dao.upsertPlan(plan.toEntity())
+    }
+
+    override suspend fun saveMeal(meal: PlannedMeal) = db.withTransaction {
+        createDay(meal.date, auto = false)
+        dao.upsertMeal(meal.toEntity().copy(id = realId(meal)))
+    }
+
+    override suspend fun deleteMeal(meal: PlannedMeal) = db.withTransaction {
+        createDay(meal.date, auto = false)
+        dao.deleteMeal(realId(meal))
+    }
+
+    override suspend fun confirmMeal(meal: PlannedMeal) = db.withTransaction {
+        createDay(meal.date, auto = false)
+        val id = realId(meal)
+        dao.meal(id)?.let { dao.confirm(id, it.toMealEntry()) }
+        Unit
+    }
+
     override suspend fun logMeal(meal: PlannedMeal) = dao.insertEntry(meal.toEntity().toMealEntry())
+
+    // ---- Settimana tipo e ricette fissate ----
+    override fun observeWeek(): Flow<List<WeekDay>> = combine(dao.observeWeekDays(), dao.observeWeekMeals()) { days, meals ->
+        val byDay = meals.groupBy { it.dayOfWeek }
+        DayOfWeek.entries.map { d ->
+            val plan = days.firstOrNull { it.dayOfWeek == d.value }?.toPlan()
+            WeekDay(d, plan?.type ?: DayType.NORMAL, plan?.sport, byDay[d.value].orEmpty().map { it.toDomain() })
+        }
+    }
+
+    override suspend fun saveWeekDay(day: WeekDay) {
+        val dow = day.day.value
+        dao.replaceWeekDay(
+            dow, if (day.isEmpty) null else day.toEntity(), day.meals.map { it.toEntity(dow) },
+            today().takeIf { it.dayOfWeek == day.day }?.toEpochDay(),
+        )
+    }
+
+    override fun observePicks(date: LocalDate): Flow<List<MenuPick>> = dao.observePicks(date.toEpochDay()).map { l ->
+        l.map { MenuPick(LocalDate.ofEpochDay(it.epochDay), it.slot, it.recipe) }
+    }
+
+    override suspend fun savePicks(picks: List<MenuPick>) =
+        dao.upsertPicks(picks.map { MenuPickEntity(it.date.toEpochDay(), it.slot, it.key) })
+}
+
+class ShoppingRepositoryImpl(private val db: AppDatabase) : ShoppingRepository {
+    private val dao get() = db.shoppingDao()
+
+    override fun observe(): Flow<List<ShoppingItem>> =
+        dao.observe().map { l -> l.map { ShoppingItem(it.id, it.name, it.grams, it.checked, it.custom) } }
+
+    override suspend fun replaceGenerated(quantities: Map<String, Double>) =
+        dao.replaceGenerated(quantities.map { (n, g) -> ShoppingItemEntity(name = n, grams = g, checked = false, custom = false) })
+
+    override suspend fun addCustom(name: String) =
+        dao.insert(listOf(ShoppingItemEntity(name = name, grams = 0.0, checked = false, custom = true)))
+
+    override suspend fun setChecked(id: Long, checked: Boolean) = dao.setChecked(id, checked)
+    override suspend fun deleteChecked() = dao.deleteChecked()
 }
 
 class UsageRepositoryImpl(private val db: AppDatabase) : UsageRepository {
@@ -287,6 +413,9 @@ class UsageRepositoryImpl(private val db: AppDatabase) : UsageRepository {
 class ActivityRepositoryImpl(private val db: AppDatabase) : ActivityRepository {
     override fun observeDay(date: LocalDate): Flow<List<ActivityEntry>> =
         db.activityDao().observeDay(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
+
+    override fun observeBetween(from: LocalDate, to: LocalDate): Flow<List<ActivityEntry>> =
+        db.activityDao().observeBetween(from.toEpochDay(), to.toEpochDay()).map { l -> l.map { it.toDomain() } }
 
     override suspend fun between(from: LocalDate, to: LocalDate): List<ActivityEntry> =
         db.activityDao().between(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }

@@ -13,6 +13,7 @@ import com.nutritrack.app.data.local.dao.PlanDao
 import com.nutritrack.app.data.local.dao.ProfileDao
 import com.nutritrack.app.data.local.dao.RecipeDao
 import com.nutritrack.app.data.local.dao.SettingsDao
+import com.nutritrack.app.data.local.dao.ShoppingDao
 import com.nutritrack.app.data.local.dao.UsageDao
 import com.nutritrack.app.data.local.dao.WaterDao
 import com.nutritrack.app.data.local.dao.WeightDao
@@ -24,11 +25,15 @@ import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
+import com.nutritrack.app.data.local.entity.MenuPickEntity
 import com.nutritrack.app.data.local.entity.PlannedMealEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
+import com.nutritrack.app.data.local.entity.ShoppingItemEntity
 import com.nutritrack.app.data.local.entity.UserProfileEntity
 import com.nutritrack.app.data.local.entity.WaterEntity
+import com.nutritrack.app.data.local.entity.WeekDayEntity
+import com.nutritrack.app.data.local.entity.WeekMealEntity
 import com.nutritrack.app.data.local.entity.WeightEntity
 
 @Database(
@@ -47,8 +52,12 @@ import com.nutritrack.app.data.local.entity.WeightEntity
         DayPlanEntity::class,
         PlannedMealEntity::class,
         ChoiceUsageEntity::class,
+        WeekDayEntity::class,
+        WeekMealEntity::class,
+        MenuPickEntity::class,
+        ShoppingItemEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -64,13 +73,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
     abstract fun planDao(): PlanDao
     abstract fun usageDao(): UsageDao
+    abstract fun shoppingDao(): ShoppingDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "nutritrack.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { instance = it }
         }
