@@ -41,7 +41,12 @@ data class PlannedMeal(
 )
 
 /** Gruppi di scelte ordinate per frequenza d'uso. */
-enum class ChoiceGroup { EATING_OUT, SPORT, WATER, RECIPE }
+enum class ChoiceGroup {
+    EATING_OUT, SPORT, WATER, RECIPE,
+
+    /** Abitudini che l'utente non vuole salvare come preset. */
+    HABIT_DISMISSED,
+}
 
 /** Quante volte è stata usata una scelta e quando l'ultima volta. */
 data class ChoiceUsage(val group: ChoiceGroup, val key: String, val count: Int, val lastUsedAt: Long)

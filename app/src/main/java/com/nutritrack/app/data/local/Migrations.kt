@@ -56,3 +56,31 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("INSERT INTO choice_usage SELECT 'WATER', CAST(ml AS TEXT), COUNT(*), MAX(createdAt) FROM water GROUP BY ml")
     }
 }
+
+/** v3 → v4: settimana tipo, ricette fissate, lista della spesa, promemoria serale. I dati restano. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE day_plans ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE app_settings ADD COLUMN eveningEnabled INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE app_settings ADD COLUMN eveningHour INTEGER NOT NULL DEFAULT 21")
+        db.execSQL("ALTER TABLE app_settings ADD COLUMN eveningMinute INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE app_settings ADD COLUMN weeklyBudgetEnabled INTEGER NOT NULL DEFAULT 1")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `week_days` (`dayOfWeek` INTEGER NOT NULL, `type` TEXT NOT NULL, `sportType` TEXT, " +
+                "`sportIntensity` TEXT, `sportMinutes` INTEGER, `sportKcal` REAL, PRIMARY KEY(`dayOfWeek`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `week_meals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `dayOfWeek` INTEGER NOT NULL, " +
+                "`slot` TEXT NOT NULL, `kind` TEXT NOT NULL, `kcal` REAL NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_week_meals_dayOfWeek` ON `week_meals` (`dayOfWeek`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `menu_picks` (`epochDay` INTEGER NOT NULL, `slot` TEXT NOT NULL, `recipe` TEXT NOT NULL, " +
+                "PRIMARY KEY(`epochDay`, `slot`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `shopping_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`grams` REAL NOT NULL, `checked` INTEGER NOT NULL, `custom` INTEGER NOT NULL)",
+        )
+    }
+}

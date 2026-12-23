@@ -10,10 +10,13 @@ import com.nutritrack.app.domain.model.HealthDaily
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.MenuPick
 import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.Recipe
 import com.nutritrack.app.domain.model.RecipeItem
+import com.nutritrack.app.domain.model.ShoppingItem
 import com.nutritrack.app.domain.model.UserProfile
+import com.nutritrack.app.domain.model.WeekDay
 import com.nutritrack.app.domain.model.WeightEntry
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
@@ -52,6 +55,7 @@ interface FoodRepository {
 
 interface DiaryRepository {
     fun observeDay(date: LocalDate): Flow<List<MealEntry>>
+    fun observeBetween(from: LocalDate, to: LocalDate): Flow<List<MealEntry>>
     suspend fun entriesBetween(from: LocalDate, to: LocalDate): List<MealEntry>
     suspend fun addFood(date: LocalDate, slot: MealSlot, food: FoodItem, grams: Double)
     /** Aggiunge in un colpo tutti gli ingredienti di una ricetta. */
@@ -65,6 +69,7 @@ interface DiaryRepository {
     suspend fun copyFromPreviousDay(date: LocalDate, slot: MealSlot?): Int
     fun observeRecipes(): Flow<List<Recipe>>
     suspend fun saveSlotAsRecipe(date: LocalDate, slot: MealSlot, name: String): Boolean
+    suspend fun saveRecipe(name: String, slot: MealSlot, items: List<RecipeItem>)
     suspend fun addRecipe(date: LocalDate, slot: MealSlot, recipeId: Long)
     suspend fun deleteRecipe(recipeId: Long)
 }
@@ -77,11 +82,31 @@ interface PlanRepository {
     suspend fun mealsFor(date: LocalDate): List<PlannedMeal>
     /** Salva (id = 0) o aggiorna un pasto fuori prenotato. */
     suspend fun saveMeal(meal: PlannedMeal)
-    suspend fun deleteMeal(id: Long)
+    suspend fun deleteMeal(meal: PlannedMeal)
     /** Sposta la prenotazione nel diario: da "riservato" diventa "mangiato". */
-    suspend fun confirmMeal(id: Long)
+    suspend fun confirmMeal(meal: PlannedMeal)
     /** Registra direttamente nel diario un pasto fuori già consumato. */
     suspend fun logMeal(meal: PlannedMeal)
+
+    // Settimana tipo: vale da oggi in avanti per i giorni non toccati a mano.
+    fun observeWeek(): Flow<List<WeekDay>>
+    suspend fun saveWeekDay(day: WeekDay)
+    /** Fissa il giorno di oggi com'è nella settimana tipo, così resta nello storico. */
+    suspend fun materializeToday()
+    /** true se l'utente ha già deciso come sarà quel giorno. */
+    suspend fun isDecided(date: LocalDate): Boolean
+
+    fun observePicks(date: LocalDate): Flow<List<MenuPick>>
+    suspend fun savePicks(picks: List<MenuPick>)
+}
+
+interface ShoppingRepository {
+    fun observe(): Flow<List<ShoppingItem>>
+    /** Sostituisce le voci generate dalle ricette; quelle scritte a mano restano. */
+    suspend fun replaceGenerated(quantities: Map<String, Double>)
+    suspend fun addCustom(name: String)
+    suspend fun setChecked(id: Long, checked: Boolean)
+    suspend fun deleteChecked()
 }
 
 interface UsageRepository {
@@ -91,6 +116,7 @@ interface UsageRepository {
 
 interface ActivityRepository {
     fun observeDay(date: LocalDate): Flow<List<ActivityEntry>>
+    fun observeBetween(from: LocalDate, to: LocalDate): Flow<List<ActivityEntry>>
     suspend fun between(from: LocalDate, to: LocalDate): List<ActivityEntry>
     suspend fun add(entry: ActivityEntry)
     suspend fun delete(id: Long)

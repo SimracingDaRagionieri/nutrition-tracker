@@ -47,8 +47,21 @@ class ReminderScheduler(private val context: Context) {
         cancelMeal(reminder.slot)
         if (!reminder.enabled) return
         val pi = pendingIntent(reminder.slot, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        val triggerAt = nextTrigger(reminder.hour, reminder.minute)
-            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        setAlarm(reminder.hour, reminder.minute, pi)
+    }
+
+    /** "Domani che giornata è?", ogni sera. */
+    fun scheduleEvening(s: AppSettings) {
+        val pi = PendingIntent.getBroadcast(
+            context, EVENING_REQUEST, Intent(context, ReminderReceiver::class.java).setAction(ReminderReceiver.ACTION_EVENING),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarmManager.cancel(pi)
+        if (s.eveningEnabled) setAlarm(s.eveningHour, s.eveningMinute, pi)
+    }
+
+    private fun setAlarm(hour: Int, minute: Int, pi: PendingIntent) {
+        val triggerAt = nextTrigger(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         try {
             if (canScheduleExact()) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
@@ -83,6 +96,12 @@ class ReminderScheduler(private val context: Context) {
     suspend fun rescheduleAll(settingsRepository: SettingsRepository) {
         settingsRepository.ensureDefaults()
         settingsRepository.reminders().forEach { scheduleMeal(it) }
-        scheduleWater(settingsRepository.settings())
+        val settings = settingsRepository.settings()
+        scheduleWater(settings)
+        scheduleEvening(settings)
+    }
+
+    private companion object {
+        const val EVENING_REQUEST = 50
     }
 }

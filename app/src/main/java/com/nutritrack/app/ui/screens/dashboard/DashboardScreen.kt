@@ -67,10 +67,12 @@ import com.nutritrack.app.ui.components.StatBlock
 import com.nutritrack.app.ui.components.WeightChart
 import com.nutritrack.app.ui.screens.plan.DayPlanCard
 import com.nutritrack.app.ui.screens.plan.MenuCard
+import com.nutritrack.app.ui.screens.plan.PresetsCard
 import com.nutritrack.app.ui.theme.NumberStyle
 import com.nutritrack.app.ui.theme.NutriColors
 import com.nutritrack.app.util.liters
 import com.nutritrack.app.util.toDoubleSafe
+import com.nutritrack.app.util.weekdayName
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -82,11 +84,13 @@ fun statusColor(s: EnergyStatus): Color = when (s) {
 }
 
 @Composable
-fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
+fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues, onWeek: () -> Unit, onShopping: () -> Unit) {
     val summary by vm.summary.collectAsStateWithLifecycle()
     val date by vm.date.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val trend by vm.weightTrend.collectAsStateWithLifecycle()
+    val recipes by vm.recipes.collectAsStateWithLifecycle()
+    val habit by vm.habit.collectAsStateWithLifecycle()
     val menu by vm.menu.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -114,9 +118,12 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
             return@LazyColumn
         }
         val isFuture = s.date.isAfter(LocalDate.now())
-        item(key = "plan_${s.date}") { DayPlanCard(s, usage, vm) }
+        item(key = "plan_${s.date}") { DayPlanCard(s, usage, vm, onWeek) }
         item { EnergyCard(s) }
-        menu?.takeIf { it.isNotEmpty() }?.let { m -> item { MenuCard(s, m, vm) } }
+        menu?.takeIf { it.isNotEmpty() }?.let { m -> item { MenuCard(s, m, vm, onShopping) } }
+        if (recipes.isNotEmpty() || habit != null) {
+            item(key = "presets") { PresetsCard(s, recipes, usage, habit, vm) }
+        }
         if (s.profile.conditions.any) {
             item { ConditionsCard(s) }
         }
@@ -191,6 +198,13 @@ private fun EnergyCard(s: DailySummary) {
                             if (s.restKcal >= 0) "${s.restKcal.roundToInt()} per il resto" else "sfori di ${abs(s.restKcal).roundToInt()}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (s.restKcal >= 0) NutriColors.Carbs else NutriColors.Surplus,
+                    )
+                }
+                if (e.recoveryKcal >= 1) {
+                    Text(
+                        "${e.recoveryKcal.roundToInt()} kcal in meno per recuperare " + s.recoveryFrom.joinToString(" e ") { it.weekdayName() },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NutriColors.Carbs,
                     )
                 }
                 val net = e.netBalanceVsTdee

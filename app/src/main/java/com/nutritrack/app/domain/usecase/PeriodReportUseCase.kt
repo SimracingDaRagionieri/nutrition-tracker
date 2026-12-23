@@ -1,5 +1,6 @@
 package com.nutritrack.app.domain.usecase
 
+import com.nutritrack.app.domain.engine.WeeklyBudget
 import com.nutritrack.app.domain.engine.WeightForecast
 import com.nutritrack.app.domain.engine.WeightForecaster
 import com.nutritrack.app.domain.engine.WeightTrend
@@ -12,6 +13,7 @@ import com.nutritrack.app.domain.repository.DiaryRepository
 import com.nutritrack.app.domain.repository.HealthRepository
 import com.nutritrack.app.domain.repository.PlanRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
+import com.nutritrack.app.domain.repository.SettingsRepository
 import java.time.LocalDate
 
 data class DayReport(
@@ -50,6 +52,9 @@ data class PeriodReport(
     val avgSalt: Double get() = loggedDays.map { it.consumed.salt }.averageOrZero()
     val avgWater: Double get() = days.filter { it.waterMl > 0 }.map { it.waterMl.toDouble() }.averageOrZero()
     val totalExercise: Double get() = days.sumOf { it.exerciseKcal }
+    /** Kcal mangiate meno target, solo sui giorni registrati e già conclusi. */
+    fun balanceKcal(today: LocalDate = LocalDate.now()): Double =
+        loggedDays.filter { it.date.isBefore(today) }.sumOf { it.consumed.kcal - it.targetKcal }
     val weightChange: Double? get() = if (weightStart != null && weightEnd != null) weightEnd - weightStart else null
 }
 
@@ -63,6 +68,7 @@ class PeriodReportUseCase(
     private val body: BodyRepository,
     private val health: HealthRepository,
     private val plans: PlanRepository,
+    private val settings: SettingsRepository,
 ) {
     suspend operator fun invoke(from: LocalDate, to: LocalDate): PeriodReport? {
         val profile = profiles.getProfile() ?: return null
@@ -70,10 +76,17 @@ class PeriodReportUseCase(
         val acts = activities.between(from, to).groupBy { it.date }
         val water = body.waterByDay(from, to)
         val hc = health.between(from, to).associateBy { it.date }
+        // Per ogni giorno serve anche il bilancio dei precedenti: è lo stesso target mostrato quel giorno.
+        val before = from.minusDays(WeeklyBudget.SPREAD_DAYS.toLong())
+        val balances = if (!settings.settings().weeklyBudgetEnabled || !WeeklyBudget.applies(profile)) emptyList()
+        else DailySummaryUseCase.balances(
+            profile, before, to, diary.entriesBetween(before, to), activities.between(before, to), plans.plansBetween(before, to),
+            health.between(before, to), emptyList(),
+        )
         val dayPlans = plans.plansBetween(from, to).associateBy { it.date }
         val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { d ->
             val s = DailySummaryUseCase.build(
-                d, profile, entries[d].orEmpty(), acts[d].orEmpty(), water[d] ?: 0, hc[d], dayPlans[d],
+                d, profile, entries[d].orEmpty(), acts[d].orEmpty(), water[d] ?: 0, hc[d], dayPlans[d], previous = balances.filter { it.date.isBefore(d) },
             )
             DayReport(
                 date = d,

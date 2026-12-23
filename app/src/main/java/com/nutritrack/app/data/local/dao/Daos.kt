@@ -15,11 +15,15 @@ import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
+import com.nutritrack.app.data.local.entity.MenuPickEntity
 import com.nutritrack.app.data.local.entity.PlannedMealEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
+import com.nutritrack.app.data.local.entity.ShoppingItemEntity
 import com.nutritrack.app.data.local.entity.UserProfileEntity
 import com.nutritrack.app.data.local.entity.WaterEntity
+import com.nutritrack.app.data.local.entity.WeekDayEntity
+import com.nutritrack.app.data.local.entity.WeekMealEntity
 import com.nutritrack.app.data.local.entity.WeightEntity
 import com.nutritrack.app.domain.model.MealSlot
 import kotlinx.coroutines.flow.Flow
@@ -102,6 +106,9 @@ interface MealDao {
     @Query("SELECT * FROM meal_entries WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
     suspend fun between(from: Long, to: Long): List<MealEntryEntity>
 
+    @Query("SELECT * FROM meal_entries WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
+    fun observeBetween(from: Long, to: Long): Flow<List<MealEntryEntity>>
+
     @Query("SELECT MAX(epochDay) FROM meal_entries WHERE epochDay < :day")
     suspend fun lastLoggedDayBefore(day: Long): Long?
 
@@ -156,6 +163,9 @@ interface ActivityDao {
 
     @Query("SELECT * FROM activities WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
     suspend fun between(from: Long, to: Long): List<ActivityEntity>
+
+    @Query("SELECT * FROM activities WHERE epochDay BETWEEN :from AND :to ORDER BY epochDay, createdAt")
+    fun observeBetween(from: Long, to: Long): Flow<List<ActivityEntity>>
 
     @Insert
     suspend fun insert(a: ActivityEntity): Long
@@ -247,11 +257,17 @@ interface PlanDao {
     @Query("SELECT * FROM day_plans WHERE epochDay = :day")
     fun observePlan(day: Long): Flow<DayPlanEntity?>
 
+    @Query("SELECT * FROM day_plans WHERE epochDay = :day")
+    suspend fun plan(day: Long): DayPlanEntity?
+
     @Query("SELECT * FROM day_plans WHERE epochDay BETWEEN :from AND :to")
     suspend fun plansBetween(from: Long, to: Long): List<DayPlanEntity>
 
     @Upsert
     suspend fun upsertPlan(p: DayPlanEntity)
+
+    @Query("DELETE FROM day_plans WHERE epochDay = :day")
+    suspend fun deletePlan(day: Long)
 
     @Query("SELECT * FROM planned_meals WHERE epochDay = :day ORDER BY id")
     fun observeMeals(day: Long): Flow<List<PlannedMealEntity>>
@@ -265,8 +281,14 @@ interface PlanDao {
     @Upsert
     suspend fun upsertMeal(m: PlannedMealEntity)
 
+    @Insert
+    suspend fun insertMeals(m: List<PlannedMealEntity>)
+
     @Query("DELETE FROM planned_meals WHERE id = :id")
     suspend fun deleteMeal(id: Long)
+
+    @Query("DELETE FROM planned_meals WHERE epochDay = :day")
+    suspend fun deleteMeals(day: Long)
 
     @Insert
     suspend fun insertEntry(e: MealEntryEntity)
@@ -277,6 +299,78 @@ interface PlanDao {
         if (meal(mealId) == null) return
         insertEntry(entry)
         deleteMeal(mealId)
+    }
+
+    // ---- Settimana tipo ----
+    @Query("SELECT * FROM week_days ORDER BY dayOfWeek")
+    fun observeWeekDays(): Flow<List<WeekDayEntity>>
+
+    @Query("SELECT * FROM week_meals ORDER BY id")
+    fun observeWeekMeals(): Flow<List<WeekMealEntity>>
+
+    @Upsert
+    suspend fun upsertWeekDay(d: WeekDayEntity)
+
+    @Insert
+    suspend fun insertWeekMeals(m: List<WeekMealEntity>)
+
+    @Query("DELETE FROM week_days WHERE dayOfWeek = :dow")
+    suspend fun deleteWeekDay(dow: Int)
+
+    @Query("DELETE FROM week_meals WHERE dayOfWeek = :dow")
+    suspend fun deleteWeekMeals(dow: Int)
+
+    /** Sostituisce un giorno tipo; se oggi era solo una copia automatica del vecchio, la rifà da capo. */
+    @Transaction
+    suspend fun replaceWeekDay(dow: Int, day: WeekDayEntity?, meals: List<WeekMealEntity>, today: Long?) {
+        deleteWeekDay(dow)
+        deleteWeekMeals(dow)
+        day?.let { upsertWeekDay(it) }
+        insertWeekMeals(meals)
+        if (today != null && plan(today)?.auto == true) {
+            deletePlan(today)
+            deleteMeals(today)
+        }
+    }
+
+    /** Crea il giorno a partire dal modello, solo se non esiste già. */
+    @Transaction
+    suspend fun createDay(plan: DayPlanEntity, meals: List<PlannedMealEntity>) {
+        if (plan(plan.epochDay) != null) return
+        val existing = meals(plan.epochDay)
+        upsertPlan(plan)
+        if (existing.isEmpty()) insertMeals(meals)
+    }
+
+    // ---- Ricette fissate ----
+    @Query("SELECT * FROM menu_picks WHERE epochDay = :day")
+    fun observePicks(day: Long): Flow<List<MenuPickEntity>>
+
+    @Upsert
+    suspend fun upsertPicks(p: List<MenuPickEntity>)
+}
+
+@Dao
+interface ShoppingDao {
+    @Query("SELECT * FROM shopping_items ORDER BY name")
+    fun observe(): Flow<List<ShoppingItemEntity>>
+
+    @Insert
+    suspend fun insert(items: List<ShoppingItemEntity>)
+
+    @Query("UPDATE shopping_items SET checked = :checked WHERE id = :id")
+    suspend fun setChecked(id: Long, checked: Boolean)
+
+    @Query("DELETE FROM shopping_items WHERE checked = 1")
+    suspend fun deleteChecked()
+
+    @Query("DELETE FROM shopping_items WHERE custom = 0")
+    suspend fun deleteGenerated()
+
+    @Transaction
+    suspend fun replaceGenerated(items: List<ShoppingItemEntity>) {
+        deleteGenerated()
+        insert(items)
     }
 }
 

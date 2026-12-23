@@ -42,6 +42,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutritrack.app.domain.engine.NutritionCalculator
+import com.nutritrack.app.domain.engine.WeeklyBudget
 import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.TargetOverrides
@@ -162,6 +163,8 @@ fun SettingsScreen(mainVm: MainViewModel, contentPadding: PaddingValues, onEditP
                 }
             }
         }
+
+        item { PlanSettingsCard(settings, profile, onChange = vm::updateSettings) }
 
         item { WaterSettingsCard(settings, onChange = vm::updateSettings) }
 
@@ -287,6 +290,52 @@ private fun TargetsCard(profile: UserProfile, onSave: (TargetOverrides) -> Unit)
                 )
             }) { Text("Salva") }
             OutlinedButton(onClick = { onSave(TargetOverrides()) }, enabled = !o.isEmpty) { Text("Ripristina automatici") }
+        }
+    }
+}
+
+@Composable
+private fun PlanSettingsCard(s: AppSettings, profile: UserProfile?, onChange: (AppSettings) -> Unit) {
+    var editTime by remember { mutableStateOf(false) }
+    SectionCard(title = "Piano e budget") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("\"Domani che giornata è?\"")
+                Text(
+                    "Una domanda la sera, rispondi dalla notifica",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = { editTime = true }) { Text("%02d:%02d".format(s.eveningHour, s.eveningMinute)) }
+            Switch(checked = s.eveningEnabled, onCheckedChange = { onChange(s.copy(eveningEnabled = it)) })
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        val allowed = profile == null || WeeklyBudget.applies(profile)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Budget settimanale")
+                Text(
+                    if (allowed) {
+                        "Se un giorno sfori, recuperi un po' alla volta nei ${WeeklyBudget.SPREAD_DAYS} giorni dopo: " +
+                            "mai più di ${WeeklyBudget.MAX_CUT_KCAL.roundToInt()} kcal al giorno e mai sotto il minimo di sicurezza"
+                    } else {
+                        "Non attivo con gravidanza, allattamento, diabete o obiettivo di aumento: l'obiettivo resta sempre pieno"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = s.weeklyBudgetEnabled && allowed, enabled = allowed,
+                onCheckedChange = { onChange(s.copy(weeklyBudgetEnabled = it)) },
+            )
+        }
+    }
+    if (editTime) {
+        TimeDialog(s.eveningHour, s.eveningMinute, onDismiss = { editTime = false }) { h, m ->
+            onChange(s.copy(eveningHour = h, eveningMinute = m, eveningEnabled = true))
+            editTime = false
         }
     }
 }

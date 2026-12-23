@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_EVENING) return evening(context)
         if (intent.action != ACTION_MEAL) return
         val slot = intent.getStringExtra(EXTRA_SLOT)?.let { s -> MealSlot.entries.firstOrNull { it.name == s } } ?: return
         val pending = goAsync()
@@ -42,7 +43,26 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun evening(context: Context) {
+        val pending = goAsync()
+        val container = (context.applicationContext as NutriApp).container
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val settings = container.settingsRepository.settings()
+                val tomorrow = LocalDate.now().plusDays(1)
+                // Se domani è già stato deciso a mano non c'è niente da chiedere.
+                if (settings.eveningEnabled && !container.planRepository.isDecided(tomorrow)) {
+                    container.dailySummary(tomorrow).first()?.let { NotificationHelper.showEvening(context, it) }
+                }
+                container.reminderScheduler.scheduleEvening(settings)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
     companion object {
+        const val ACTION_EVENING = "com.nutritrack.app.action.EVENING_REMINDER"
         const val ACTION_MEAL = "com.nutritrack.app.action.MEAL_REMINDER"
         const val EXTRA_SLOT = "slot"
     }

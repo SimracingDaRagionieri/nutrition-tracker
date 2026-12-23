@@ -55,6 +55,8 @@ import com.nutritrack.app.ui.screens.diary.DiaryScreen
 import com.nutritrack.app.ui.screens.food.CustomFoodScreen
 import com.nutritrack.app.ui.screens.food.FoodSearchScreen
 import com.nutritrack.app.ui.screens.onboarding.ProfileScreen
+import com.nutritrack.app.ui.screens.plan.ShoppingScreen
+import com.nutritrack.app.ui.screens.plan.WeekScreen
 import com.nutritrack.app.ui.screens.progress.ProgressScreen
 import com.nutritrack.app.ui.screens.scanner.ScannerScreen
 import com.nutritrack.app.ui.screens.settings.SettingsScreen
@@ -69,6 +71,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val EDIT_PROFILE = "edit_profile"
     const val FOOD = "food/{day}/{slot}"
+    const val WEEK = "week"
+    const val SHOPPING = "shopping"
     const val SCANNER = "scanner"
     const val CUSTOM_FOOD = "custom_food?barcode={barcode}"
 
@@ -89,14 +93,20 @@ private val topLevel = listOf(
 )
 
 @Composable
-fun NutriNavHost(container: AppContainer, pendingSlot: MealSlot?, onPendingSlotConsumed: () -> Unit) {
+fun NutriNavHost(
+    container: AppContainer,
+    pendingSlot: MealSlot?,
+    onPendingSlotConsumed: () -> Unit,
+    pendingDay: LocalDate? = null,
+    onPendingDayConsumed: () -> Unit = {},
+) {
     CompositionLocalProvider(LocalAppContainer provides container) {
         val mainVm = containerViewModel { MainViewModel(it) }
         val profileState by mainVm.profileState.collectAsStateWithLifecycle()
         when (profileState) {
             ProfileState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             else -> {
-                AppNav(mainVm, startOnboarding = profileState is ProfileState.Missing, pendingSlot, onPendingSlotConsumed)
+                AppNav(mainVm, startOnboarding = profileState is ProfileState.Missing, pendingSlot, onPendingSlotConsumed, pendingDay, onPendingDayConsumed)
                 val ready = profileState as? ProfileState.Ready
                 if (ready != null && !ready.profile.disclaimerAccepted) {
                     DisclaimerDialog(onAccept = { mainVm.acceptDisclaimer() })
@@ -112,6 +122,8 @@ private fun AppNav(
     startOnboarding: Boolean,
     pendingSlot: MealSlot?,
     onPendingSlotConsumed: () -> Unit,
+    pendingDay: LocalDate?,
+    onPendingDayConsumed: () -> Unit,
 ) {
     val nav = rememberNavController()
     // La destinazione iniziale si decide una volta sola: dopo l'onboarding si naviga esplicitamente.
@@ -133,6 +145,14 @@ private fun AppNav(
         if (pendingSlot != null && !startOnboarding) {
             nav.navigate(Routes.food(LocalDate.now(), pendingSlot))
             onPendingSlotConsumed()
+        }
+    }
+
+    LaunchedEffect(pendingDay, startOnboarding) {
+        if (pendingDay != null && !startOnboarding) {
+            mainVm.setDate(pendingDay)
+            nav.popBackStack(Routes.DASHBOARD, inclusive = false)
+            onPendingDayConsumed()
         }
     }
 
@@ -168,7 +188,11 @@ private fun AppNav(
             composable(Routes.EDIT_PROFILE) {
                 ProfileScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
             }
-            composable(Routes.DASHBOARD) { DashboardScreen(mainVm, padding) }
+            composable(Routes.DASHBOARD) { 
+                DashboardScreen(mainVm, padding, onWeek = { nav.navigate(Routes.WEEK) }, onShopping = { nav.navigate(Routes.SHOPPING) })
+            }
+            composable(Routes.WEEK) { WeekScreen(mainVm, onBack = { nav.popBackStack() }) }
+            composable(Routes.SHOPPING) { ShoppingScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.DIARY) {
                 DiaryScreen(mainVm, padding, onAddFood = { d, s -> nav.navigate(Routes.food(d, s)) })
             }
