@@ -18,6 +18,10 @@ coroutines = "1.9.0"
 healthConnect = "1.1.0-alpha10"
 junit = "4.13.2"
 guava = "33.3.1-android"
+robolectric = "4.14.1"
+robolectricAndroid34 = "14-robolectric-10818077-i7"
+robolectricAndroid35 = "15-robolectric-12650502-i7"
+androidxTestCore = "1.6.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -52,6 +56,10 @@ kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "ko
 androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android34 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroid34" }
+robolectric-android35 = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroid35" }
+androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

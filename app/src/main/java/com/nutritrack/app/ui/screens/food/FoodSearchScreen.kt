@@ -176,7 +176,7 @@ fun FoodSearchScreen(
                 }
             } else {
                 TabRow(selectedTabIndex = tab) {
-                    Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Recenti") })
+                    Tab(tab == 0, onClick = { tab = 0 }, text = { Text("Frequenti") })
                     Tab(tab == 1, onClick = { tab = 1 }, text = { Text("Pasti salvati") })
                     Tab(tab == 2, onClick = { tab = 2 }, text = { Text("Miei alimenti") })
                 }

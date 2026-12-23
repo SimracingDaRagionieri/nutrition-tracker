@@ -9,15 +9,19 @@ import com.nutritrack.app.data.repository.BodyRepositoryImpl
 import com.nutritrack.app.data.repository.DiaryRepositoryImpl
 import com.nutritrack.app.data.repository.FoodRepositoryImpl
 import com.nutritrack.app.data.repository.HealthRepositoryImpl
+import com.nutritrack.app.data.repository.PlanRepositoryImpl
 import com.nutritrack.app.data.repository.ProfileRepositoryImpl
 import com.nutritrack.app.data.repository.SettingsRepositoryImpl
+import com.nutritrack.app.data.repository.UsageRepositoryImpl
 import com.nutritrack.app.domain.repository.ActivityRepository
 import com.nutritrack.app.domain.repository.BodyRepository
 import com.nutritrack.app.domain.repository.DiaryRepository
 import com.nutritrack.app.domain.repository.FoodRepository
 import com.nutritrack.app.domain.repository.HealthRepository
+import com.nutritrack.app.domain.repository.PlanRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
 import com.nutritrack.app.domain.repository.SettingsRepository
+import com.nutritrack.app.domain.repository.UsageRepository
 import com.nutritrack.app.domain.usecase.DailySummaryUseCase
 import com.nutritrack.app.domain.usecase.PeriodReportUseCase
 import com.nutritrack.app.export.ExportManager
@@ -38,12 +42,15 @@ class AppContainer(context: Context) {
     val healthRepository: HealthRepository by lazy { HealthRepositoryImpl(database) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepositoryImpl(database) }
 
+    val planRepository: PlanRepository by lazy { PlanRepositoryImpl(database) }
+    val usageRepository: UsageRepository by lazy { UsageRepositoryImpl(database) }
+
     val dailySummary: DailySummaryUseCase by lazy {
-        DailySummaryUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository)
+        DailySummaryUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository, planRepository)
     }
 
     val periodReport: PeriodReportUseCase by lazy {
-        PeriodReportUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository)
+        PeriodReportUseCase(profileRepository, diaryRepository, activityRepository, bodyRepository, healthRepository, planRepository)
     }
     val exportManager: ExportManager by lazy { ExportManager(appContext, this) }
 

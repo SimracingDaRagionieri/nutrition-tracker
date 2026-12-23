@@ -103,7 +103,7 @@ fun DiaryScreen(
 
     editing?.let { entry ->
         PortionEditDialog(entry, onDismiss = { editing = null }, onConfirm = { g ->
-            vm.updateGrams(entry.id, g)
+            if (entry.isEstimate) vm.updateKcal(entry.id, g) else vm.updateGrams(entry.id, g)
             editing = null
         })
     }
@@ -168,7 +168,7 @@ private fun SlotCard(
                 Column(Modifier.weight(1f)) {
                     Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
                     Text(
-                        "${e.grams.roundToInt()} g · P ${e.macros.protein.roundToInt()} · C ${e.macros.carbs.roundToInt()} · G ${e.macros.fat.roundToInt()}",
+                        (if (e.isEstimate) "stima" else "${e.grams.roundToInt()} g") + " · P ${e.macros.protein.roundToInt()} · C ${e.macros.carbs.roundToInt()} · G ${e.macros.fat.roundToInt()}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -182,11 +182,11 @@ private fun SlotCard(
 
 @Composable
 private fun PortionEditDialog(entry: MealEntry, onDismiss: () -> Unit, onConfirm: (Double) -> Unit) {
-    var grams by remember { mutableStateOf(entry.grams.roundToInt().toString()) }
+    var grams by remember { mutableStateOf((if (entry.isEstimate) entry.macros.kcal else entry.grams).roundToInt().toString()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(entry.name, maxLines = 2) },
-        text = { NumberField(grams, { grams = it }, "Quantità", suffix = "g") },
+        text = { NumberField(grams, { grams = it }, if (entry.isEstimate) "Calorie stimate" else "Quantità", suffix = if (entry.isEstimate) "kcal" else "g") },
         confirmButton = {
             Button(onClick = { grams.toDoubleSafe()?.let(onConfirm) }, enabled = (grams.toDoubleSafe() ?: 0.0) > 0) { Text("Salva") }
         },

@@ -87,6 +87,7 @@ fun SectionCard(
 @Composable
 fun DateSwitcher(date: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToday: () -> Unit) {
     val today = LocalDate.now()
+    val last = today.plusDays(com.nutritrack.app.ui.MainViewModel.PLAN_AHEAD_DAYS)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrev) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Giorno precedente") }
         Text(
@@ -96,7 +97,7 @@ fun DateSwitcher(date: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToda
             modifier = Modifier.weight(1f),
         )
         if (date != today) TextButton(onClick = onToday) { Text("Oggi") }
-        IconButton(onClick = onNext, enabled = date.isBefore(today)) {
+        IconButton(onClick = onNext, enabled = date.isBefore(last)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Giorno successivo")
         }
     }

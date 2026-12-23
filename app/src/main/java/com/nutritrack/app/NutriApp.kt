@@ -3,6 +3,7 @@ package com.nutritrack.app
 import android.app.Application
 import com.nutritrack.app.di.AppContainer
 import com.nutritrack.app.notifications.NotificationHelper
+import com.nutritrack.app.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,8 +20,9 @@ class NutriApp : Application() {
         container = AppContainer(this)
         NotificationHelper.createChannels(this)
         appScope.launch {
-            container.foodRepository.seedIfEmpty()
+            container.foodRepository.seedMissing()
             container.reminderScheduler.rescheduleAll(container.settingsRepository)
         }
+        appScope.launch { TodayWidget.keepUpdated(this@NutriApp, container) }
     }
 }

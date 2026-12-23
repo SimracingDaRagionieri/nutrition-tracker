@@ -26,4 +26,8 @@ ui/       Compose: onboarding/profilo, dashboard, diario, ricerca+scanner, sport
 - **Health Connect anti-doppio conteggio**: si sommano solo i passi oltre la soglia del livello di attività (4000/6500/9000/12000) e non attribuibili agli allenamenti già registrati.
 - **Stato**: In target se entro ±5% (min 100 kcal) dal target dinamico; mostrato anche il deficit/surplus reale rispetto al dispendio totale.
 - **Colma il gap**: ricerca greedy di 1–3 alimenti con porzione ottimizzata che minimizza l'errore sui macro mancanti senza sforare le kcal.
+- **Piano del giorno**: sedentaria (fattore 1.2), normale (livello del profilo) o sport. Lo sport previsto entra subito nel target e viene sostituito, mai sommato, da quello registrato.
+- **Pasti fuori**: stime alte per tipo di locale; una volta prenotati riservano kcal e macro finché non passano nel diario.
+- **Menù consigliato**: ricettario interno e pasti salvati, porzioni ottimizzate sui macro rimasti nelle fasce ancora aperte, nel rispetto di allergie e altre condizioni.
+- **Ordine per frequenza**: locali, sport, quantità d'acqua, alimenti e pasti salvati mostrano per primi i più usati.
 - **Peso**: media mobile su 7 giorni di calendario e velocità kg/settimana.

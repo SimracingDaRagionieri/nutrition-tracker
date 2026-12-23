@@ -9,10 +9,13 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import com.nutritrack.app.data.local.entity.ActivityEntity
 import com.nutritrack.app.data.local.entity.AppSettingsEntity
+import com.nutritrack.app.data.local.entity.ChoiceUsageEntity
+import com.nutritrack.app.data.local.entity.DayPlanEntity
 import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
+import com.nutritrack.app.data.local.entity.PlannedMealEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
 import com.nutritrack.app.data.local.entity.UserProfileEntity
@@ -44,10 +47,10 @@ interface FoodDao {
     )
     suspend fun search(q: String, limit: Int = 50): List<FoodEntity>
 
-    @Query("SELECT * FROM foods ORDER BY isFavorite DESC, lastUsedAt DESC, useCount DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 30): Flow<List<FoodEntity>>
+    @Query("SELECT * FROM foods ORDER BY isFavorite DESC, useCount DESC, lastUsedAt DESC, name LIMIT :limit")
+    fun observeFrequent(limit: Int = 40): Flow<List<FoodEntity>>
 
-    @Query("SELECT * FROM foods WHERE isCustom = 1 ORDER BY name")
+    @Query("SELECT * FROM foods WHERE isCustom = 1 ORDER BY useCount DESC, lastUsedAt DESC, name")
     fun observeCustom(): Flow<List<FoodEntity>>
 
     @Query("SELECT * FROM foods ORDER BY isFavorite DESC, useCount DESC LIMIT :limit")
@@ -59,8 +62,12 @@ interface FoodDao {
     @Query("SELECT * FROM foods WHERE id = :id")
     suspend fun byId(id: Long): FoodEntity?
 
-    @Query("SELECT COUNT(*) FROM foods")
-    suspend fun count(): Int
+    /** Alimenti di base: né creati dall'utente né arrivati da Open Food Facts. */
+    @Query("SELECT name FROM foods WHERE isCustom = 0 AND barcode IS NULL")
+    suspend fun baseNames(): List<String>
+
+    @Query("SELECT * FROM foods")
+    fun observeAll(): Flow<List<FoodEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(food: FoodEntity): Long
@@ -234,3 +241,58 @@ interface SettingsDao {
 
 /** Totale acqua di un giorno (risultato di query aggregata). */
 data class DayWater(val epochDay: Long, val ml: Int)
+
+@Dao
+interface PlanDao {
+    @Query("SELECT * FROM day_plans WHERE epochDay = :day")
+    fun observePlan(day: Long): Flow<DayPlanEntity?>
+
+    @Query("SELECT * FROM day_plans WHERE epochDay BETWEEN :from AND :to")
+    suspend fun plansBetween(from: Long, to: Long): List<DayPlanEntity>
+
+    @Upsert
+    suspend fun upsertPlan(p: DayPlanEntity)
+
+    @Query("SELECT * FROM planned_meals WHERE epochDay = :day ORDER BY id")
+    fun observeMeals(day: Long): Flow<List<PlannedMealEntity>>
+
+    @Query("SELECT * FROM planned_meals WHERE epochDay = :day ORDER BY id")
+    suspend fun meals(day: Long): List<PlannedMealEntity>
+
+    @Query("SELECT * FROM planned_meals WHERE id = :id")
+    suspend fun meal(id: Long): PlannedMealEntity?
+
+    @Upsert
+    suspend fun upsertMeal(m: PlannedMealEntity)
+
+    @Query("DELETE FROM planned_meals WHERE id = :id")
+    suspend fun deleteMeal(id: Long)
+
+    @Insert
+    suspend fun insertEntry(e: MealEntryEntity)
+
+    /** Dalla prenotazione al diario in un'unica operazione: il pasto non può sparire né raddoppiare. */
+    @Transaction
+    suspend fun confirm(mealId: Long, entry: MealEntryEntity) {
+        if (meal(mealId) == null) return
+        insertEntry(entry)
+        deleteMeal(mealId)
+    }
+}
+
+@Dao
+interface UsageDao {
+    @Query("SELECT * FROM choice_usage")
+    fun observe(): Flow<List<ChoiceUsageEntity>>
+
+    @Query("SELECT * FROM choice_usage WHERE category = :category AND choice = :choice")
+    suspend fun get(category: String, choice: String): ChoiceUsageEntity?
+
+    @Upsert
+    suspend fun upsert(u: ChoiceUsageEntity)
+
+    @Transaction
+    suspend fun increment(category: String, choice: String, now: Long) {
+        upsert(ChoiceUsageEntity(category, choice, (get(category, choice)?.count ?: 0) + 1, now))
+    }
+}

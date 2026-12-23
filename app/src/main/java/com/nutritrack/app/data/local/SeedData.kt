@@ -2,12 +2,14 @@ package com.nutritrack.app.data.local
 
 import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.domain.model.Allergen
+import com.nutritrack.app.domain.model.Allergen.CRUSTACEANS
 import com.nutritrack.app.domain.model.Allergen.EGGS
 import com.nutritrack.app.domain.model.Allergen.FISH
 import com.nutritrack.app.domain.model.Allergen.GLUTEN
 import com.nutritrack.app.domain.model.Allergen.MILK
 import com.nutritrack.app.domain.model.Allergen.NUTS
 import com.nutritrack.app.domain.model.Allergen.PEANUTS
+import com.nutritrack.app.domain.model.Allergen.SESAME
 import com.nutritrack.app.domain.model.Allergen.SOY
 
 /**
@@ -67,6 +69,22 @@ object SeedData {
         "Avocado" to Extra(0.7, 0.0, emptySet()),
         "Cioccolato fondente 85%" to Extra(13.0, 0.0, setOf(MILK)),
         "Semi di chia" to Extra(0.0, 0.0, emptySet()),
+        "Gamberi (sgusciati)" to Extra(0.0, 0.6, setOf(CRUSTACEANS)),
+        "Orata (filetto crudo)" to Extra(0.0, 0.2, setOf(FISH)),
+        "Feta" to Extra(1.5, 2.5, setOf(MILK)),
+        "Hummus" to Extra(1.0, 1.1, setOf(SESAME)),
+        "Piselli" to Extra(5.7, 0.0, emptySet()),
+        "Fagioli cannellini lessati" to Extra(0.6, 0.0, emptySet()),
+        "Couscous (crudo)" to Extra(2.0, 0.0, setOf(GLUTEN)),
+        "Farro (crudo)" to Extra(2.5, 0.0, setOf(GLUTEN)),
+        "Piadina integrale" to Extra(2.0, 1.4, setOf(GLUTEN)),
+        "Passata di pomodoro" to Extra(4.5, 0.3, emptySet()),
+        "Melanzane" to Extra(2.6, 0.0, emptySet()),
+        "Peperoni" to Extra(4.2, 0.0, emptySet()),
+        "Funghi champignon" to Extra(1.0, 0.0, emptySet()),
+        "Fagiolini" to Extra(2.4, 0.0, emptySet()),
+        "Miele" to Extra(80.0, 0.0, emptySet()),
+        "Pera" to Extra(9.8, 0.0, emptySet()),
     )
 
     private fun f(name: String, kcal: Double, p: Double, c: Double, fat: Double, fib: Double, serving: Double?): FoodEntity {
@@ -131,5 +149,22 @@ object SeedData {
         f("Avocado", 160.0, 2.0, 8.5, 14.7, 6.7, 100.0),
         f("Cioccolato fondente 85%", 600.0, 10.0, 19.0, 50.0, 12.0, 20.0),
         f("Semi di chia", 486.0, 17.0, 42.0, 31.0, 34.0, 15.0),
+        // Aggiunti per le ricette consigliate
+        f("Gamberi (sgusciati)", 85.0, 18.0, 0.5, 0.9, 0.0, 150.0),
+        f("Orata (filetto crudo)", 121.0, 20.0, 0.0, 4.5, 0.0, 150.0),
+        f("Feta", 264.0, 14.0, 1.5, 21.0, 0.0, 50.0),
+        f("Hummus", 250.0, 8.0, 14.0, 18.0, 6.0, 50.0),
+        f("Piselli", 81.0, 5.4, 14.5, 0.4, 5.5, 150.0),
+        f("Fagioli cannellini lessati", 98.0, 7.5, 14.5, 0.5, 6.5, 150.0),
+        f("Couscous (crudo)", 360.0, 12.5, 72.0, 1.5, 5.0, 70.0),
+        f("Farro (crudo)", 335.0, 14.5, 64.0, 2.5, 7.0, 70.0),
+        f("Piadina integrale", 300.0, 9.0, 48.0, 7.0, 6.0, 80.0),
+        f("Passata di pomodoro", 32.0, 1.4, 5.5, 0.2, 1.5, 150.0),
+        f("Melanzane", 25.0, 1.0, 5.5, 0.2, 3.0, 200.0),
+        f("Peperoni", 28.0, 1.0, 5.8, 0.3, 2.0, 150.0),
+        f("Funghi champignon", 22.0, 3.0, 2.3, 0.3, 1.5, 150.0),
+        f("Fagiolini", 31.0, 1.8, 5.5, 0.2, 2.9, 200.0),
+        f("Miele", 304.0, 0.3, 80.0, 0.0, 0.0, 10.0),
+        f("Pera", 57.0, 0.4, 14.0, 0.1, 3.1, 170.0),
     )
 }

@@ -2,12 +2,17 @@ package com.nutritrack.app.domain.repository
 
 import com.nutritrack.app.domain.model.ActivityEntry
 import com.nutritrack.app.domain.model.AppSettings
+import com.nutritrack.app.domain.model.ChoiceGroup
+import com.nutritrack.app.domain.model.ChoiceUsage
+import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.Recipe
+import com.nutritrack.app.domain.model.RecipeItem
 import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.WeightEntry
 import kotlinx.coroutines.flow.Flow
@@ -39,14 +44,21 @@ interface FoodRepository {
     fun observeRecent(): Flow<List<FoodItem>>
     fun observeCustom(): Flow<List<FoodItem>>
     suspend fun suggestionCandidates(): List<FoodItem>
-    suspend fun seedIfEmpty()
+    /** Aggiunge gli alimenti di base mancanti (primo avvio o nuovi arrivi con un aggiornamento). */
+    suspend fun seedMissing()
+    /** Alimenti di base e personali, per comporre le ricette consigliate. */
+    fun observeAll(): Flow<List<FoodItem>>
 }
 
 interface DiaryRepository {
     fun observeDay(date: LocalDate): Flow<List<MealEntry>>
     suspend fun entriesBetween(from: LocalDate, to: LocalDate): List<MealEntry>
     suspend fun addFood(date: LocalDate, slot: MealSlot, food: FoodItem, grams: Double)
+    /** Aggiunge in un colpo tutti gli ingredienti di una ricetta. */
+    suspend fun addItems(date: LocalDate, slot: MealSlot, items: List<RecipeItem>)
     suspend fun updateGrams(entryId: Long, grams: Double)
+    /** Corregge le kcal di una stima (pasto fuori), scalando i macro in proporzione. */
+    suspend fun updateKcal(entryId: Long, kcal: Double)
     suspend fun deleteEntry(entryId: Long)
     suspend fun hasEntries(date: LocalDate, slot: MealSlot): Boolean
     /** Copia i pasti dall'ultimo giorno registrato prima di [date]. Restituisce il numero di voci copiate. */
@@ -55,6 +67,26 @@ interface DiaryRepository {
     suspend fun saveSlotAsRecipe(date: LocalDate, slot: MealSlot, name: String): Boolean
     suspend fun addRecipe(date: LocalDate, slot: MealSlot, recipeId: Long)
     suspend fun deleteRecipe(recipeId: Long)
+}
+
+interface PlanRepository {
+    fun observePlan(date: LocalDate): Flow<DayPlan?>
+    suspend fun plansBetween(from: LocalDate, to: LocalDate): List<DayPlan>
+    suspend fun savePlan(plan: DayPlan)
+    fun observeMeals(date: LocalDate): Flow<List<PlannedMeal>>
+    suspend fun mealsFor(date: LocalDate): List<PlannedMeal>
+    /** Salva (id = 0) o aggiorna un pasto fuori prenotato. */
+    suspend fun saveMeal(meal: PlannedMeal)
+    suspend fun deleteMeal(id: Long)
+    /** Sposta la prenotazione nel diario: da "riservato" diventa "mangiato". */
+    suspend fun confirmMeal(id: Long)
+    /** Registra direttamente nel diario un pasto fuori già consumato. */
+    suspend fun logMeal(meal: PlannedMeal)
+}
+
+interface UsageRepository {
+    fun observe(): Flow<List<ChoiceUsage>>
+    suspend fun markUsed(group: ChoiceGroup, key: String)
 }
 
 interface ActivityRepository {

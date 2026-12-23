@@ -121,7 +121,10 @@ data class MealEntry(
     val name: String,
     val grams: Double,
     val macros: MacroTotals,
-)
+) {
+    /** Pasto fuori stimato nel suo insieme: si correggono le kcal, non i grammi. */
+    val isEstimate: Boolean get() = grams <= 0.0
+}
 
 data class ActivityEntry(
     val id: Long,

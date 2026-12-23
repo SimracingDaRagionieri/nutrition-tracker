@@ -295,7 +295,12 @@ private fun TargetsCard(profile: UserProfile, onSave: (TargetOverrides) -> Unit)
 private fun WaterSettingsCard(s: AppSettings, onChange: (AppSettings) -> Unit) {
     SectionCard(title = "Acqua") {
         Text("Bicchiere", style = MaterialTheme.typography.labelLarge)
-        ChipSelector(listOf(200, 250, 330, 500), s.glassMl, { "$it ml" }) { onChange(s.copy(glassMl = it)) }
+        ChipSelector(listOf(100, 150, 200, 250, 330, 500), s.glassMl, { "$it ml" }) { onChange(s.copy(glassMl = it)) }
+        Text(
+            "È la quantità proposta dal promemoria e dal widget. Dalla schermata Oggi puoi registrare qualsiasi quantità, anche un sorso.",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
