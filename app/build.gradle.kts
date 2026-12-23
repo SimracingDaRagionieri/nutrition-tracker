@@ -6,6 +6,14 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricCompileSdk: Configuration by configurations.creating { isTransitive = false }
+val robolectricDir = layout.buildDirectory.dir("robolectric")
+val copyRobolectricRuntime by tasks.registering(Copy::class) {
+    from(robolectricRuntime, robolectricCompileSdk)
+    into(robolectricDir)
+}
+
 android {
     namespace = "com.nutritrack.app"
     compileSdk = 35
@@ -74,6 +82,12 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true // Robolectric: migrazioni e widget
+        unitTests.all {
+            // Il runtime Android arriva da Gradle (con cache), non scaricato durante i test.
+            it.dependsOn(copyRobolectricRuntime)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+        }
     }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -126,4 +140,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    robolectricRuntime(libs.robolectric.android34) // SDK simulato nei test
+    robolectricCompileSdk(libs.robolectric.android35) // risorse del compileSdk
 }
