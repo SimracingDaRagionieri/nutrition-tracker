@@ -175,3 +175,42 @@ data class AppSettingsEntity(
     val waterStartHour: Int = 9,
     val waterEndHour: Int = 21,
 )
+
+// ---- v3: piano giornaliero, pasti fuori, frequenza d'uso ----
+
+@Entity(tableName = "day_plans")
+data class DayPlanEntity(
+    @PrimaryKey val epochDay: Long,
+    /** Nome di [com.nutritrack.app.domain.model.DayType]. */
+    val type: String,
+    val sportType: String?,
+    val sportIntensity: String?,
+    val sportMinutes: Int?,
+    val sportKcal: Double?,
+)
+
+@Entity(tableName = "planned_meals", indices = [Index(value = ["epochDay"])])
+data class PlannedMealEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val slot: MealSlot,
+    /** Nome di [com.nutritrack.app.domain.model.EatingOut]. */
+    val kind: String,
+    val name: String,
+    val kcal: Double,
+    val protein: Double,
+    val carbs: Double,
+    val fat: Double,
+    val fiber: Double,
+    val sugars: Double,
+    val salt: Double,
+)
+
+@Entity(tableName = "choice_usage", primaryKeys = ["category", "choice"])
+data class ChoiceUsageEntity(
+    /** Nome di [com.nutritrack.app.domain.model.ChoiceGroup]. */
+    val category: String,
+    val choice: String,
+    val count: Int,
+    val lastUsedAt: Long,
+)

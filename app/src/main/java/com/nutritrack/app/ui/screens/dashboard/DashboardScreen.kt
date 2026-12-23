@@ -2,6 +2,8 @@ package com.nutritrack.app.ui.screens.dashboard
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,14 +19,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.LocalDrink
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,10 +45,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nutritrack.app.domain.model.ChoiceGroup
+import com.nutritrack.app.domain.model.ChoiceUsage
 import com.nutritrack.app.domain.model.EnergyStatus
 import com.nutritrack.app.domain.model.GapSuggestion
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.PregnancyFoodSafety
+import com.nutritrack.app.domain.model.byFrequency
 import com.nutritrack.app.ui.components.MedicalNotice
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.ui.MainViewModel
@@ -62,10 +65,13 @@ import com.nutritrack.app.ui.components.NumberField
 import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.components.StatBlock
 import com.nutritrack.app.ui.components.WeightChart
+import com.nutritrack.app.ui.screens.plan.DayPlanCard
+import com.nutritrack.app.ui.screens.plan.MenuCard
 import com.nutritrack.app.ui.theme.NumberStyle
 import com.nutritrack.app.ui.theme.NutriColors
 import com.nutritrack.app.util.liters
 import com.nutritrack.app.util.toDoubleSafe
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -81,6 +87,8 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
     val date by vm.date.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val trend by vm.weightTrend.collectAsStateWithLifecycle()
+    val menu by vm.menu.collectAsStateWithLifecycle()
+    val usage by vm.usage.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val healthStatus by vm.healthStatus.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
@@ -105,7 +113,10 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
             item { Text("Caricamento…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             return@LazyColumn
         }
+        val isFuture = s.date.isAfter(LocalDate.now())
+        item(key = "plan_${s.date}") { DayPlanCard(s, usage, vm) }
         item { EnergyCard(s) }
+        menu?.takeIf { it.isNotEmpty() }?.let { m -> item { MenuCard(s, m, vm) } }
         if (s.profile.conditions.any) {
             item { ConditionsCard(s) }
         }
@@ -117,11 +128,16 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues) {
         if (s.profile.conditions.hasDiabetes) {
             item { CarbsPerMealCard(s) }
         }
-        item { GapCard(s, suggestions, onAdd = { vm.addSuggestion(it) }) }
+        // A pasti finiti il menù sparisce: restano i piccoli ritocchi per chiudere i macro.
+        if (menu?.isEmpty() == true && !isFuture) {
+            item { GapCard(s, suggestions, onAdd = { vm.addSuggestion(it) }) }
+        }
+        // Acqua, passi e peso si registrano, non si pianificano.
+        if (isFuture) return@LazyColumn
         item {
             WaterCard(
-                waterMl = s.waterMl, targetMl = s.targets.waterMl, glassMl = settings.glassMl,
-                onAdd = { vm.addWater() }, onRemove = { vm.removeWater() },
+                waterMl = s.waterMl, targetMl = s.targets.waterMl, glassMl = settings.glassMl, usage = usage,
+                onAdd = { vm.addWater(it) }, onRemove = { vm.removeWater() },
             )
         }
         if (s.profile.healthConnectEnabled) {
@@ -167,6 +183,14 @@ private fun EnergyCard(s: DailySummary) {
                     if (rem >= 0) "Restano ${rem.roundToInt()} kcal" else "Oltre il target di ${abs(rem).roundToInt()} kcal",
                     style = MaterialTheme.typography.titleMedium,
                 )
+                if (s.reserved.kcal >= 1) {
+                    Text(
+                        "di cui ${s.reserved.kcal.roundToInt()} per il pasto fuori: " +
+                            if (s.restKcal >= 0) "${s.restKcal.roundToInt()} per il resto" else "sfori di ${abs(s.restKcal).roundToInt()}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (s.restKcal >= 0) NutriColors.Carbs else NutriColors.Surplus,
+                    )
+                }
                 val net = e.netBalanceVsTdee
                 Text(
                     if (net < 0) "Deficit reale: ${abs(net).roundToInt()} kcal" else "Surplus reale: +${net.roundToInt()} kcal",
@@ -183,7 +207,7 @@ private fun EnergyCard(s: DailySummary) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             StatBlock(e.baseTargetKcal.toString(), "Target base")
-            StatBlock("+${e.exerciseKcal.roundToInt()}", "Sport", NutriColors.Accent)
+            StatBlock("+${e.exerciseKcal.roundToInt()}", if (s.pendingSport != null) "Sport previsto" else "Sport", NutriColors.Accent)
             StatBlock("+${e.stepsBonusKcal.roundToInt()}", "Passi extra", NutriColors.Accent)
         }
     }
@@ -249,7 +273,7 @@ private fun GapCard(s: DailySummary, suggestions: List<GapSuggestion>, onAdd: (G
         title = "Colma il gap",
         action = { Icon(Icons.Filled.AutoAwesome, null, tint = NutriColors.Accent) },
     ) {
-        val gap = s.gap
+        val gap = s.restGap
         when {
             s.consumed.kcal == 0.0 -> Text(
                 "Registra i primi pasti: qui troverai combinazioni di alimenti per chiudere i macro mancanti.",
@@ -296,26 +320,55 @@ private fun SuggestionRow(s: GapSuggestion, onAdd: (GapSuggestion) -> Unit) {
     }
 }
 
+private val WATER_PRESETS = listOf(250, 200, 150, 100, 50, 330, 500)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WaterCard(waterMl: Int, targetMl: Int, glassMl: Int, onAdd: () -> Unit, onRemove: () -> Unit) {
+private fun WaterCard(
+    waterMl: Int, targetMl: Int, glassMl: Int, usage: List<ChoiceUsage>, onAdd: (Int) -> Unit, onRemove: () -> Unit,
+) {
+    var custom by rememberSaveable { mutableStateOf(false) }
+    // Le quantità più usate per prime; l'ordine resta fermo finché la schermata è aperta.
+    val amounts = remember(glassMl, usage.isEmpty()) {
+        val used = usage.filter { it.group == ChoiceGroup.WATER }.mapNotNull { it.key.toIntOrNull() }
+        (listOf(glassMl) + WATER_PRESETS + used).distinct().byFrequency(usage, ChoiceGroup.WATER) { it.toString() }.take(6)
+    }
     SectionCard(title = "Acqua", action = { Icon(Icons.Filled.LocalDrink, null, tint = NutriColors.Water) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${waterMl.liters()} / ${targetMl.liters()}", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "${waterMl / glassMl.coerceAtLeast(1)} bicchieri da $glassMl ml",
+                    if (waterMl >= targetMl) "Obiettivo raggiunto" else "Mancano ${targetMl - waterMl} ml",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onRemove, enabled = waterMl > 0) { Icon(Icons.Filled.Remove, "Togli bicchiere") }
-            FilledTonalButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, null)
-                Spacer(Modifier.width(4.dp))
-                Text("$glassMl ml")
-            }
+            TextButton(onClick = onRemove, enabled = waterMl > 0) { Text("Annulla ultimo") }
         }
         LinearBar(waterMl.toFloat() / targetMl.coerceAtLeast(1), NutriColors.Water)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            amounts.forEach { ml -> AssistChip(onClick = { onAdd(ml) }, label = { Text("+$ml ml") }) }
+            AssistChip(onClick = { custom = true }, label = { Text("Altra quantità") })
+        }
+    }
+    if (custom) {
+        var value by rememberSaveable { mutableStateOf("") }
+        val ml = value.toIntOrNull()?.takeIf { it in 10..3000 }
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Quanta acqua?") },
+            text = { NumberField(value, { value = it.filter(Char::isDigit) }, "Quantità", suffix = "ml", decimal = false) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        ml?.let(onAdd)
+                        custom = false
+                    },
+                    enabled = ml != null,
+                ) { Text("Aggiungi") }
+            },
+            dismissButton = { TextButton(onClick = { custom = false }) { Text("Annulla") } },
+        )
     }
 }
 

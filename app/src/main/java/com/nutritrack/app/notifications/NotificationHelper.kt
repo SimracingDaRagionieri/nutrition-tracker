@@ -49,11 +49,15 @@ object NotificationHelper {
         )
     }
 
-    fun showMealReminder(context: Context, slot: MealSlot, remainingKcal: Int?) {
+    fun showMealReminder(context: Context, slot: MealSlot, remainingKcal: Int?, plannedOut: String? = null) {
         if (!canPost(context)) return
         val text = buildString {
-            append("Non hai ancora registrato: ${slot.label.lowercase()}.")
-            if (remainingKcal != null && remainingKcal > 0) append(" Ti restano circa $remainingKcal kcal oggi.")
+            if (plannedOut != null) {
+                append("In programma: $plannedOut. Conferma o correggi la stima nell'app.")
+            } else {
+                append("Non hai ancora registrato: ${slot.label.lowercase()}.")
+            }
+            if (remainingKcal != null && remainingKcal > 0) append(" Per il resto della giornata restano circa $remainingKcal kcal.")
         }
         val n = NotificationCompat.Builder(context, CHANNEL_MEALS)
             .setSmallIcon(R.drawable.ic_notification)

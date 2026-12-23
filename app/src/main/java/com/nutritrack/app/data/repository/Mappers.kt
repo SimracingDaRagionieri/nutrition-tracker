@@ -2,7 +2,16 @@ package com.nutritrack.app.data.repository
 
 import com.nutritrack.app.data.local.entity.ActivityEntity
 import com.nutritrack.app.data.local.entity.AppSettingsEntity
+import com.nutritrack.app.data.local.entity.DayPlanEntity
+import com.nutritrack.app.data.local.entity.PlannedMealEntity
 import com.nutritrack.app.data.local.entity.FoodEntity
+import com.nutritrack.app.domain.model.DayPlan
+import com.nutritrack.app.domain.model.DayType
+import com.nutritrack.app.domain.model.EatingOut
+import com.nutritrack.app.domain.model.Intensity
+import com.nutritrack.app.domain.model.PlannedMeal
+import com.nutritrack.app.domain.model.PlannedSport
+import com.nutritrack.app.domain.model.SportType
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
@@ -115,3 +124,36 @@ fun MealReminder.toEntity() = MealReminderEntity(slot, hour, minute, enabled)
 
 fun AppSettingsEntity.toDomain() = AppSettings(glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour)
 fun AppSettings.toEntity() = AppSettingsEntity(1, glassMl, waterRemindersEnabled, waterIntervalMin, waterStartHour, waterEndHour)
+
+fun DayPlanEntity.toDomain(): DayPlan {
+    val sport = SportType.entries.firstOrNull { it.name == sportType }
+    return DayPlan(
+        date = LocalDate.ofEpochDay(epochDay),
+        type = DayType.of(type),
+        sport = sport?.let {
+            PlannedSport(it, Intensity.entries.firstOrNull { i -> i.name == sportIntensity } ?: Intensity.MODERATE, sportMinutes ?: 60, sportKcal)
+        },
+    )
+}
+
+fun DayPlan.toEntity() = DayPlanEntity(
+    epochDay = date.toEpochDay(), type = type.name, sportType = sport?.type?.name, sportIntensity = sport?.intensity?.name,
+    sportMinutes = sport?.durationMin, sportKcal = sport?.manualKcal,
+)
+
+fun PlannedMealEntity.toDomain() = PlannedMeal(
+    id = id, date = LocalDate.ofEpochDay(epochDay), slot = slot, kind = EatingOut.of(kind), name = name,
+    macros = MacroTotals(kcal, protein, carbs, fat, fiber, sugars, salt),
+)
+
+fun PlannedMeal.toEntity() = PlannedMealEntity(
+    id = id, epochDay = date.toEpochDay(), slot = slot, kind = kind.name, name = name,
+    kcal = macros.kcal, protein = macros.protein, carbs = macros.carbs, fat = macros.fat, fiber = macros.fiber,
+    sugars = macros.sugars, salt = macros.salt,
+)
+
+/** Voce di diario di un pasto fuori: grammi = 0 perché è una stima dell'intero pasto, non una porzione pesata. */
+fun PlannedMealEntity.toMealEntry() = MealEntryEntity(
+    epochDay = epochDay, slot = slot, foodId = null, name = name, grams = 0.0,
+    kcal = kcal, protein = protein, carbs = carbs, fat = fat, fiber = fiber, sugars = sugars, salt = salt,
+)

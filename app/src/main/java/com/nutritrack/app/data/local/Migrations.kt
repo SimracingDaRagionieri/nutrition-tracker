@@ -33,3 +33,26 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         }
     }
 }
+
+/** v2 → v3: piano giornaliero, pasti fuori prenotati e frequenza d'uso. Solo tabelle nuove: i dati restano. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `day_plans` (`epochDay` INTEGER NOT NULL, `type` TEXT NOT NULL, `sportType` TEXT, " +
+                "`sportIntensity` TEXT, `sportMinutes` INTEGER, `sportKcal` REAL, PRIMARY KEY(`epochDay`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `planned_meals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                "`slot` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `kcal` REAL NOT NULL, `protein` REAL NOT NULL, " +
+                "`carbs` REAL NOT NULL, `fat` REAL NOT NULL, `fiber` REAL NOT NULL, `sugars` REAL NOT NULL, `salt` REAL NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_planned_meals_epochDay` ON `planned_meals` (`epochDay`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `choice_usage` (`category` TEXT NOT NULL, `choice` TEXT NOT NULL, `count` INTEGER NOT NULL, " +
+                "`lastUsedAt` INTEGER NOT NULL, PRIMARY KEY(`category`, `choice`))",
+        )
+        // Le scelte già fatte contano da subito per l'ordine di frequenza.
+        db.execSQL("INSERT INTO choice_usage SELECT 'SPORT', type, COUNT(*), MAX(createdAt) FROM activities GROUP BY type")
+        db.execSQL("INSERT INTO choice_usage SELECT 'WATER', CAST(ml AS TEXT), COUNT(*), MAX(createdAt) FROM water GROUP BY ml")
+    }
+}

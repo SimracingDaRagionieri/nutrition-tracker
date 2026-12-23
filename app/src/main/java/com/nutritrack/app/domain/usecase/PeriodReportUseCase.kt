@@ -10,6 +10,7 @@ import com.nutritrack.app.domain.repository.ActivityRepository
 import com.nutritrack.app.domain.repository.BodyRepository
 import com.nutritrack.app.domain.repository.DiaryRepository
 import com.nutritrack.app.domain.repository.HealthRepository
+import com.nutritrack.app.domain.repository.PlanRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
 import java.time.LocalDate
 
@@ -61,6 +62,7 @@ class PeriodReportUseCase(
     private val activities: ActivityRepository,
     private val body: BodyRepository,
     private val health: HealthRepository,
+    private val plans: PlanRepository,
 ) {
     suspend operator fun invoke(from: LocalDate, to: LocalDate): PeriodReport? {
         val profile = profiles.getProfile() ?: return null
@@ -68,8 +70,11 @@ class PeriodReportUseCase(
         val acts = activities.between(from, to).groupBy { it.date }
         val water = body.waterByDay(from, to)
         val hc = health.between(from, to).associateBy { it.date }
+        val dayPlans = plans.plansBetween(from, to).associateBy { it.date }
         val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { d ->
-            val s = DailySummaryUseCase.build(d, profile, entries[d].orEmpty(), acts[d].orEmpty(), water[d] ?: 0, hc[d])
+            val s = DailySummaryUseCase.build(
+                d, profile, entries[d].orEmpty(), acts[d].orEmpty(), water[d] ?: 0, hc[d], dayPlans[d],
+            )
             DayReport(
                 date = d,
                 logged = entries[d].orEmpty().isNotEmpty(),
@@ -79,7 +84,8 @@ class PeriodReportUseCase(
                 status = s.energy.status,
                 waterMl = s.waterMl,
                 waterTargetMl = s.targets.waterMl,
-                exerciseKcal = s.energy.exerciseKcal,
+                // Solo sport registrato: quello previsto per oggi non è ancora stato fatto.
+                exerciseKcal = acts[d].orEmpty().sumOf { it.kcal },
                 steps = hc[d]?.steps,
             )
         }.toList()

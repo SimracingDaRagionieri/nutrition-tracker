@@ -13,12 +13,17 @@ import com.nutritrack.app.data.local.entity.WeightEntity
 import com.nutritrack.app.data.remote.OpenFoodFactsApi
 import com.nutritrack.app.domain.model.ActivityEntry
 import com.nutritrack.app.domain.model.AppSettings
+import com.nutritrack.app.domain.model.ChoiceGroup
+import com.nutritrack.app.domain.model.ChoiceUsage
+import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
+import com.nutritrack.app.domain.model.PlannedMeal
 import com.nutritrack.app.domain.model.Recipe
+import com.nutritrack.app.domain.model.RecipeItem
 import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.WeightEntry
 import com.nutritrack.app.domain.repository.ActivityRepository
@@ -26,9 +31,11 @@ import com.nutritrack.app.domain.repository.BodyRepository
 import com.nutritrack.app.domain.repository.DiaryRepository
 import com.nutritrack.app.domain.repository.FoodRepository
 import com.nutritrack.app.domain.repository.HealthRepository
+import com.nutritrack.app.domain.repository.PlanRepository
 import com.nutritrack.app.domain.repository.ProfileRepository
 import com.nutritrack.app.domain.repository.RemoteResult
 import com.nutritrack.app.domain.repository.SettingsRepository
+import com.nutritrack.app.domain.repository.UsageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -131,12 +138,16 @@ class FoodRepositoryImpl(
     override suspend fun getFood(id: Long): FoodItem? = dao.byId(id)?.toDomain()
     override suspend fun setFavorite(id: Long, favorite: Boolean) = dao.setFavorite(id, favorite)
     override suspend fun deleteFood(id: Long) = dao.delete(id)
-    override fun observeRecent(): Flow<List<FoodItem>> = dao.observeRecent().map { l -> l.map { it.toDomain() } }
+    override fun observeRecent(): Flow<List<FoodItem>> = dao.observeFrequent().map { l -> l.map { it.toDomain() } }
     override fun observeCustom(): Flow<List<FoodItem>> = dao.observeCustom().map { l -> l.map { it.toDomain() } }
     override suspend fun suggestionCandidates(): List<FoodItem> = dao.candidatesForSuggestions().map { it.toDomain() }
 
-    override suspend fun seedIfEmpty() {
-        if (dao.count() == 0) dao.insertAll(SeedData.foods)
+    override fun observeAll(): Flow<List<FoodItem>> = dao.observeAll().map { l -> l.map { it.toDomain() } }
+
+    override suspend fun seedMissing() {
+        val present = dao.baseNames().toSet()
+        val missing = SeedData.foods.filter { it.name !in present }
+        if (missing.isNotEmpty()) dao.insertAll(missing)
     }
 }
 
@@ -161,6 +172,27 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
             ),
         )
         if (food.id != 0L) db.foodDao().markUsed(food.id, System.currentTimeMillis())
+    }
+
+    override suspend fun addItems(date: LocalDate, slot: MealSlot, items: List<RecipeItem>) {
+        val now = System.currentTimeMillis()
+        meals.insertAll(
+            items.mapIndexed { i, it ->
+                val m = it.macros
+                MealEntryEntity(
+                    epochDay = date.toEpochDay(), slot = slot, foodId = it.foodId, name = it.name, grams = it.grams,
+                    kcal = m.kcal, protein = m.protein, carbs = m.carbs, fat = m.fat, fiber = m.fiber,
+                    createdAt = now + i, sugars = m.sugars, salt = m.salt,
+                )
+            },
+        )
+    }
+
+    override suspend fun updateKcal(entryId: Long, kcal: Double) {
+        val e = meals.byId(entryId) ?: return
+        if (e.kcal <= 0.0) return
+        val f = kcal / e.kcal
+        meals.updatePortion(entryId, e.grams, kcal, e.protein * f, e.carbs * f, e.fat * f, e.fiber * f, e.sugars * f, e.salt * f)
     }
 
     override suspend fun updateGrams(entryId: Long, grams: Double) {
@@ -221,6 +253,35 @@ class DiaryRepositoryImpl(private val db: AppDatabase) : DiaryRepository {
     }
 
     override suspend fun deleteRecipe(recipeId: Long) = recipes.delete(recipeId)
+}
+
+class PlanRepositoryImpl(private val db: AppDatabase) : PlanRepository {
+    private val dao get() = db.planDao()
+
+    override fun observePlan(date: LocalDate): Flow<DayPlan?> = dao.observePlan(date.toEpochDay()).map { it?.toDomain() }
+    override suspend fun plansBetween(from: LocalDate, to: LocalDate): List<DayPlan> =
+        dao.plansBetween(from.toEpochDay(), to.toEpochDay()).map { it.toDomain() }
+    override suspend fun savePlan(plan: DayPlan) = dao.upsertPlan(plan.toEntity())
+    override fun observeMeals(date: LocalDate): Flow<List<PlannedMeal>> =
+        dao.observeMeals(date.toEpochDay()).map { l -> l.map { it.toDomain() } }
+    override suspend fun mealsFor(date: LocalDate): List<PlannedMeal> = dao.meals(date.toEpochDay()).map { it.toDomain() }
+    override suspend fun saveMeal(meal: PlannedMeal) = dao.upsertMeal(meal.toEntity())
+    override suspend fun deleteMeal(id: Long) = dao.deleteMeal(id)
+    override suspend fun confirmMeal(id: Long) {
+        dao.meal(id)?.let { dao.confirm(id, it.toMealEntry()) }
+    }
+    override suspend fun logMeal(meal: PlannedMeal) = dao.insertEntry(meal.toEntity().toMealEntry())
+}
+
+class UsageRepositoryImpl(private val db: AppDatabase) : UsageRepository {
+    override fun observe(): Flow<List<ChoiceUsage>> = db.usageDao().observe().map { l ->
+        l.mapNotNull { u ->
+            ChoiceGroup.entries.firstOrNull { it.name == u.category }?.let { ChoiceUsage(it, u.choice, u.count, u.lastUsedAt) }
+        }
+    }
+
+    override suspend fun markUsed(group: ChoiceGroup, key: String) =
+        db.usageDao().increment(group.name, key, System.currentTimeMillis())
 }
 
 class ActivityRepositoryImpl(private val db: AppDatabase) : ActivityRepository {

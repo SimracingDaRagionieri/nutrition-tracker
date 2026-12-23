@@ -3,10 +3,12 @@ package com.nutritrack.app.ui.screens.food
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nutritrack.app.di.AppContainer
+import com.nutritrack.app.domain.model.ChoiceGroup
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthConditions
 import com.nutritrack.app.domain.model.MealSlot
 import com.nutritrack.app.domain.model.Recipe
+import com.nutritrack.app.domain.model.byFrequency
 import com.nutritrack.app.domain.repository.RemoteResult
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -56,7 +59,10 @@ class FoodSearchViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val custom: StateFlow<List<FoodItem>> = c.foodRepository.observeCustom()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val recipes: StateFlow<List<Recipe>> = c.diaryRepository.observeRecipes()
+    val recipes: StateFlow<List<Recipe>> = combine(c.diaryRepository.observeRecipes(), c.usageRepository.observe()) { list, usage ->
+        // Prima i pasti adatti a questa fascia, poi per frequenza d'uso.
+        list.byFrequency(usage, ChoiceGroup.RECIPE) { it.id.toString() }.sortedByDescending { it.defaultSlot == slot }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val conditions: StateFlow<HealthConditions> = c.profileRepository.observeProfile()
@@ -136,6 +142,7 @@ class FoodSearchViewModel(
     fun addRecipe(recipe: Recipe) {
         viewModelScope.launch {
             c.diaryRepository.addRecipe(date, slot, recipe.id)
+            c.usageRepository.markUsed(ChoiceGroup.RECIPE, recipe.id.toString())
             _events.emit(FoodEvent.Message("${recipe.name} aggiunto"))
         }
     }

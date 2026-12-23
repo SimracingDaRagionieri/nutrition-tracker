@@ -4,13 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.nutritrack.app.NutriApp
+import com.nutritrack.app.domain.model.ChoiceGroup
+import com.nutritrack.app.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Azione rapida dalla notifica: "+1 bicchiere" senza aprire l'app. */
+/** Azione rapida da notifica e widget: "+1 bicchiere" senza aprire l'app. */
 class QuickActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_ADD_WATER) return
@@ -20,7 +22,9 @@ class QuickActionReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 container.bodyRepository.addWater(LocalDate.now(), ml)
+                container.usageRepository.markUsed(ChoiceGroup.WATER, ml.toString())
                 NotificationHelper.cancelWater(context)
+                TodayWidget.refresh(context, container)
             } finally {
                 pending.finish()
             }

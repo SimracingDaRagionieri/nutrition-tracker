@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NutriTrack</string>
+    <string name="widget_description">Calorie che restano, macro, prossima ricetta e acqua</string>
 </resources>

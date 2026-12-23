@@ -31,8 +31,9 @@ class ReminderReceiver : BroadcastReceiver() {
                 val alreadyLogged = container.diaryRepository.hasEntries(today, slot)
                 if (!alreadyLogged) {
                     val summary = container.dailySummary(today).first()
-                    val remaining = summary?.energy?.remainingToTarget?.roundToInt()
-                    NotificationHelper.showMealReminder(context, slot, remaining)
+                    val remaining = summary?.restKcal?.roundToInt()
+                    val planned = summary?.plannedMeals?.filter { it.slot == slot }?.joinToString(" e ") { it.name }
+                    NotificationHelper.showMealReminder(context, slot, remaining, planned?.takeIf { it.isNotEmpty() })
                 }
                 container.settingsRepository.reminder(slot)?.let { container.reminderScheduler.scheduleMeal(it) }
             } finally {

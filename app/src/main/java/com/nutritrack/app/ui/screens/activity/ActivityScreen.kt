@@ -36,7 +36,9 @@ import com.nutritrack.app.domain.engine.EnergyBalanceEngine
 import com.nutritrack.app.domain.model.ActivityEntry
 import com.nutritrack.app.domain.model.ActivitySource
 import com.nutritrack.app.domain.model.Intensity
+import com.nutritrack.app.domain.model.ChoiceGroup
 import com.nutritrack.app.domain.model.SportType
+import com.nutritrack.app.domain.model.byFrequency
 import com.nutritrack.app.health.HealthAvailability
 import com.nutritrack.app.ui.MainViewModel
 import com.nutritrack.app.ui.components.ChipSelector
@@ -54,7 +56,10 @@ fun ActivityScreen(vm: MainViewModel, contentPadding: PaddingValues) {
     val healthStatus by vm.healthStatus.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var type by rememberSaveable { mutableStateOf(SportType.FUNCTIONAL) }
+    val usage by vm.usage.collectAsStateWithLifecycle()
+    // Ordine fissato all'apertura: i pulsanti non si spostano mentre li usi.
+    val sports = remember { SportType.entries.byFrequency(usage, ChoiceGroup.SPORT) { it.name } }
+    var type by rememberSaveable { mutableStateOf(sports.first()) }
     var intensity by rememberSaveable { mutableStateOf(Intensity.MODERATE) }
     var duration by rememberSaveable { mutableStateOf("60") }
     var manual by rememberSaveable { mutableStateOf(false) }
@@ -82,7 +87,7 @@ fun ActivityScreen(vm: MainViewModel, contentPadding: PaddingValues) {
         item { DateSwitcher(date, vm::prevDay, vm::nextDay, vm::today) }
         item {
             SectionCard(title = "Aggiungi attività", action = { Icon(Icons.Filled.FitnessCenter, null, tint = NutriColors.Accent) }) {
-                ChipSelector(SportType.entries, type, { it.label }) { type = it }
+                ChipSelector(sports, type, { it.label }) { type = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Inserisci kcal manualmente", modifier = Modifier.weight(1f))
                     Switch(checked = manual, onCheckedChange = { manual = it })
