@@ -11,6 +11,7 @@ import com.nutritrack.app.domain.model.DailyTargets
 import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.DayType
 import com.nutritrack.app.domain.model.HealthDaily
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.MacroProgress
 import com.nutritrack.app.domain.model.MacroTotals
 import com.nutritrack.app.domain.model.MealEntry
@@ -55,6 +56,8 @@ data class DailySummary(
     val pendingSportKcal: Double = 0.0,
     /** Giorni il cui sforo si sta recuperando oggi. */
     val recoveryFrom: List<LocalDate> = emptyList(),
+    /** Giorno di festa: [consumed] comprende la stima e non c'è niente da registrare. */
+    val holiday: Holiday? = null,
 ) {
     val dayType: DayType get() = plan?.type ?: DayType.NORMAL
 
@@ -82,7 +85,7 @@ class DailySummaryUseCase(
     private val plans: PlanRepository,
     private val settings: SettingsRepository,
 ) {
-    private data class DayPlanData(val plan: DayPlan?, val meals: List<PlannedMeal>, val water: Int, val previous: List<WeeklyBudget.DayBalance>)
+    private data class DayPlanData(val plan: DayPlan?, val meals: List<PlannedMeal>, val water: Int, val previous: List<WeeklyBudget.DayBalance>, val holiday: Holiday?)
 
     operator fun invoke(date: LocalDate): Flow<DailySummary?> = flow {
         if (date == LocalDate.now()) plans.materializeToday()
@@ -95,11 +98,13 @@ class DailySummaryUseCase(
         val to = date.minusDays(1)
         return combine(
             profiles.observeProfile(), diary.observeBetween(from, to), activities.observeBetween(from, to), settings.observeSettings(),
-        ) { profile, entries, acts, set ->
+            plans.observeHolidays(),
+        ) { profile, entries, acts, set, holidays ->
             if (profile == null || !set.weeklyBudgetEnabled || !WeeklyBudget.applies(profile)) return@combine emptyList()
             balances(
                 profile, from, to, entries, acts, plans.plansBetween(from, to), health.between(from, to),
                 generateSequence(LocalDate.now()) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.toList().flatMap { plans.mealsFor(it) },
+                holidays,
             )
         }
     }
@@ -108,22 +113,23 @@ class DailySummaryUseCase(
         profiles.observeProfile(),
         diary.observeDay(date),
         activities.observeDay(date),
-        combine(plans.observePlan(date), plans.observeMeals(date), body.observeWater(date), previousDays(date)) { p, m, w, prev ->
-            DayPlanData(p, m, w, prev)
+        combine(plans.observePlan(date), plans.observeMeals(date), body.observeWater(date), previousDays(date), plans.observeHolidays()) { p, m, w, prev, h ->
+            DayPlanData(p, m, w, prev, h.firstOrNull { date in it })
         },
         health.observeDay(date),
     ) { profile, entries, acts, planned, hc ->
         if (profile == null) return@combine null
-        build(date, profile, entries, acts, planned.water, hc, planned.plan, planned.meals, planned.previous)
+        build(date, profile, entries, acts, planned.water, hc, planned.plan, planned.meals, planned.previous, planned.holiday)
     }
 
     companion object {
-        /** Solo i giorni con pasti registrati (o prenotati, se non sono ancora finiti). */
+        /** Solo i giorni con pasti registrati (o prenotati, se non sono ancora finiti). Le feste non si recuperano. */
         fun balances(
             profile: UserProfile, from: LocalDate, to: LocalDate, entries: List<MealEntry>, acts: List<ActivityEntry>,
-            plans: List<DayPlan>, health: List<HealthDaily>, meals: List<PlannedMeal>, today: LocalDate = LocalDate.now(),
+            plans: List<DayPlan>, health: List<HealthDaily>, meals: List<PlannedMeal>,
+            holidays: List<Holiday> = emptyList(), today: LocalDate = LocalDate.now(),
         ): List<WeeklyBudget.DayBalance> =
-            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.mapNotNull { d ->
+            generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.filter { d -> holidays.none { d in it } }.mapNotNull { d ->
                 val s = build(
                     d, profile, entries.filter { it.date == d }, acts.filter { it.date == d }, 0, health.firstOrNull { it.date == d },
                     plans.firstOrNull { it.date == d }, meals.filter { it.date == d }, today = today,
@@ -139,11 +145,16 @@ class DailySummaryUseCase(
             acts: List<ActivityEntry>,
             water: Int,
             hc: HealthDaily?,
-            plan: DayPlan? = null,
-            plannedMeals: List<PlannedMeal> = emptyList(),
-            previous: List<WeeklyBudget.DayBalance> = emptyList(),
+            savedPlan: DayPlan? = null,
+            savedMeals: List<PlannedMeal> = emptyList(),
+            savedPrevious: List<WeeklyBudget.DayBalance> = emptyList(),
+            holiday: Holiday? = null,
             today: LocalDate = LocalDate.now(),
         ): DailySummary {
+            // In festa piano, pasti prenotati e recuperi restano salvati ma non contano.
+            val plan = savedPlan.takeIf { holiday == null }
+            val plannedMeals = if (holiday == null) savedMeals else emptyList()
+            val previous = if (holiday == null) savedPrevious else emptyList()
             val profile = DayPlanner.effectiveProfile(userProfile, plan)
             val base = NutritionCalculator.computeTargets(profile)
             val sport = DayPlanner.exercise(plan, acts, profile.weightKg, date, today)
@@ -153,7 +164,8 @@ class DailySummaryUseCase(
             } else {
                 0.0
             }
-            val consumed = entries.fold(MacroTotals.ZERO) { acc, e -> acc + e.macros }
+            val logged = entries.fold(MacroTotals.ZERO) { acc, e -> acc + e.macros }
+            val consumed = holiday?.estimate(logged) ?: logged
             val fullTargets = EnergyBalanceEngine.dailyTargets(base, exercise + stepsBonus, sport.forWater)
             val recovery = if (previous.isEmpty() || !WeeklyBudget.applies(profile)) WeeklyBudget.Recovery.NONE
             else WeeklyBudget.recovery(date, fullTargets.kcal, NutritionCalculator.minimumKcal(profile, base.bmr), previous)
@@ -181,6 +193,7 @@ class DailySummaryUseCase(
                 pendingSport = sport.pending,
                 pendingSportKcal = sport.pendingKcal,
                 recoveryFrom = recovery.from,
+                holiday = holiday,
             )
         }
     }

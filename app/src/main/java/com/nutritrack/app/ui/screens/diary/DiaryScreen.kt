@@ -71,7 +71,8 @@ fun DiaryScreen(
     ) {
         item { DateSwitcher(date, vm::prevDay, vm::nextDay, vm::today) }
         item {
-            val c = summary?.consumed ?: MacroTotals.ZERO
+            // Solo ciò che è registrato: in festa il resto è una stima.
+            val c = summary?.entries.orEmpty().values.flatten().fold(MacroTotals.ZERO) { a, e -> a + e.macros }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${c.kcal.roundToInt()} kcal · P ${c.protein.roundToInt()} · C ${c.carbs.roundToInt()} · G ${c.fat.roundToInt()}",
@@ -82,6 +83,15 @@ fun DiaryScreen(
                     Icon(Icons.Filled.ContentCopy, null)
                     Text(" Copia ieri")
                 }
+            }
+        }
+        summary?.holiday?.let { h ->
+            item(key = "holiday") {
+                Text(
+                    "${h.name}: oggi non serve registrare, il giorno vale ${summary?.consumed?.kcal?.roundToInt()} kcal.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         MealSlot.entries.forEach { slot ->

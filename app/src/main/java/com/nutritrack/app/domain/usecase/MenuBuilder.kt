@@ -24,7 +24,7 @@ class MenuBuilder(
     fun build(
         s: DailySummary, foods: List<FoodItem>, saved: List<Recipe>, picks: List<MenuPick>,
         avoid: Set<String> = emptySet(), today: LocalDate = LocalDate.now(), hour: Int = LocalTime.now().hour,
-    ): List<MenuMeal> = MenuPlanner.plan(
+    ): List<MenuMeal> = if (s.holiday != null) emptyList() else MenuPlanner.plan(
         budget = s.menuBudget,
         dayTargetKcal = s.targets.kcal,
         slots = DayPlanner.openSlots(s.entries.values.flatten(), s.plannedMeals, s.date, today, hour),

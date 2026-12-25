@@ -47,6 +47,7 @@ import kotlin.math.roundToInt
 fun WeekScreen(mainVm: MainViewModel, onBack: () -> Unit) {
     val vm = containerViewModel { WeekViewModel(it) }
     val week by vm.week.collectAsStateWithLifecycle()
+    val holidays by mainVm.holidays.collectAsStateWithLifecycle()
     val usage by mainVm.usage.collectAsStateWithLifecycle()
     val profileState by mainVm.profileState.collectAsStateWithLifecycle()
     val profile = (profileState as? ProfileState.Ready)?.profile ?: return
@@ -76,6 +77,7 @@ fun WeekScreen(mainVm: MainViewModel, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            item(key = "holidays") { HolidaysCard(holidays, mainVm) }
             items(week, key = { it.day.value }) { d ->
                 SectionCard(title = d.day.getDisplayName(TextStyle.FULL, Locale.ITALIAN).replaceFirstChar { it.uppercase() }) {
                     ChipSelector(DayType.entries, d.type, { it.label }) { t ->

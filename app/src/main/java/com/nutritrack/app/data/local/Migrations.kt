@@ -84,3 +84,13 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
     }
 }
+
+/** v4 → v5: periodi di festa. I dati restano. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `holidays` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`startDay` INTEGER NOT NULL, `endDay` INTEGER NOT NULL, `dailyKcal` INTEGER NOT NULL)",
+        )
+    }
+}

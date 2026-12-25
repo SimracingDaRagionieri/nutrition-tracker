@@ -19,7 +19,9 @@ import com.nutritrack.app.domain.model.ChoiceUsage
 import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.DayType
 import com.nutritrack.app.domain.model.EatingOut
+import com.nutritrack.app.domain.model.Festivities
 import com.nutritrack.app.domain.model.GapSuggestion
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.MacroTotals
 import com.nutritrack.app.domain.model.Intensity
 import com.nutritrack.app.domain.model.PregnancyFoodSafety
@@ -33,6 +35,7 @@ import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.WeightTrendPoint
 import com.nutritrack.app.domain.usecase.DailySummary
 import com.nutritrack.app.health.HealthAvailability
+import com.nutritrack.app.util.short
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -244,6 +247,39 @@ class MainViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun deleteEatingOut(meal: PlannedMeal) = viewModelScope.launch { c.planRepository.deleteMeal(meal) }
+
+    // ---- Feste ----
+    val holidays: StateFlow<List<Holiday>> = c.planRepository.observeHolidays()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Festa vicina o in corso da proporre. */
+    val holidaySuggestion: StateFlow<Holiday?> = combine(c.planRepository.observeHolidays(), c.usageRepository.observe()) { saved, used ->
+        val no = used.filter { it.group == ChoiceGroup.HOLIDAY_DISMISSED }.map { it.key }.toSet()
+        Festivities.suggestion(LocalDate.now(), saved, no)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun saveHoliday(h: Holiday) = viewModelScope.launch {
+        c.planRepository.saveHoliday(h)
+        say("${h.name}: dal ${h.start.short()} al ${h.end.short()} non devi registrare nulla")
+    }
+
+    fun deleteHoliday(h: Holiday) = viewModelScope.launch {
+        // Tolta a mano: non va riproposta subito.
+        c.usageRepository.markUsed(ChoiceGroup.HOLIDAY_DISMISSED, Festivities.key(h))
+        c.planRepository.deleteHoliday(h.id)
+    }
+
+    /** Da oggi si torna al piano; i giorni di festa già passati restano. */
+    fun endHolidayToday(h: Holiday) = viewModelScope.launch {
+        val yesterday = LocalDate.now().minusDays(1)
+        c.usageRepository.markUsed(ChoiceGroup.HOLIDAY_DISMISSED, Festivities.key(h))
+        if (yesterday.isBefore(h.start)) c.planRepository.deleteHoliday(h.id) else c.planRepository.saveHoliday(h.copy(end = yesterday))
+        say("Da oggi vale di nuovo il tuo piano")
+    }
+
+    fun dismissHoliday(h: Holiday) = viewModelScope.launch {
+        c.usageRepository.markUsed(ChoiceGroup.HOLIDAY_DISMISSED, Festivities.key(h))
+    }
 
     // ---- Menù consigliato ----
     fun changeMenuMeal(meal: MenuMeal) = viewModelScope.launch {

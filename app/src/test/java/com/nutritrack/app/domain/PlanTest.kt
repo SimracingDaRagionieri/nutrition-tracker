@@ -17,7 +17,9 @@ import com.nutritrack.app.domain.model.DiabetesType
 import com.nutritrack.app.domain.model.EatingOut
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.Goal
+import com.nutritrack.app.domain.model.Festivities
 import com.nutritrack.app.domain.model.HealthConditions
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.HealthDaily
 import com.nutritrack.app.domain.model.Intensity
 import com.nutritrack.app.domain.model.MacroTotals
@@ -73,9 +75,9 @@ class PlanTest {
     private fun day(
         plan: DayPlan? = null, acts: List<ActivityEntry> = emptyList(), entries: List<MealEntry> = emptyList(),
         meals: List<PlannedMeal> = emptyList(), steps: Long? = null, date: LocalDate = today, profile: UserProfile = me,
-        previous: List<WeeklyBudget.DayBalance> = emptyList(),
+        previous: List<WeeklyBudget.DayBalance> = emptyList(), holiday: Holiday? = null,
     ): DailySummary = DailySummaryUseCase.build(
-        date, profile, entries, acts, 0, steps?.let { HealthDaily(date, it, 0.0) }, plan, meals, previous, today,
+        date, profile, entries, acts, 0, steps?.let { HealthDaily(date, it, 0.0) }, plan, meals, previous, holiday, today,
     )
 
     private fun menu(s: DailySummary, hour: Int = 7, picks: Map<MealSlot, String> = emptyMap()) = MenuPlanner.plan(
@@ -276,5 +278,32 @@ class PlanTest {
         // Con una gravidanza niente pesce crudo tra i consigli.
         val safe = it.orderTips(HealthConditions(pregnancy = PregnancyStatus.entries.first { p -> p.isPregnant }))
         assertTrue(it.name, safe.better.none { x -> x.contains("sashimi", true) })
+    }
+
+    @Test
+    fun holidayFillsUpToEstimate() {
+        val xmas = Holiday(1, "Natale", today, today.plusDays(6))
+        val s = day(sportDay, meals = listOf(out(EatingOut.PIZZERIA)), previous = listOf(over(1, 1000.0)), holiday = xmas)
+        assertEquals(3000.0, s.consumed.kcal, 0.01)
+        assertEquals(3000.0, s.consumed.run { protein * 4 + carbs * 4 + fat * 9 }, 1.0)
+        assertEquals(0.0, s.reserved.kcal + s.energy.recoveryKcal + s.energy.exerciseKcal, 0.0)
+        // Una registrazione parziale non si somma alla stima; una più alta vince.
+        assertEquals(3000.0, day(entries = listOf(entry(MealSlot.LUNCH, 1200.0)), holiday = xmas).consumed.kcal, 0.01)
+        assertEquals(3500.0, day(entries = listOf(entry(MealSlot.LUNCH, 3500.0)), holiday = xmas).consumed.kcal, 0.01)
+    }
+
+    @Test
+    fun festivitiesAreProposedInTime() {
+        assertEquals(LocalDate.of(2024, 3, 31), Festivities.easter(2024))
+        assertEquals(LocalDate.of(2025, 4, 20), Festivities.easter(2025))
+        assertEquals(LocalDate.of(2027, 3, 28), Festivities.easter(2027))
+        assertEquals(LocalDate.of(2038, 4, 25), Festivities.easter(2038))
+        val xmas = Festivities.suggestion(LocalDate.of(2026, 12, 25), emptyList(), emptySet())!!
+        assertEquals(LocalDate.of(2026, 12, 24), xmas.start)
+        assertEquals(LocalDate.of(2026, 12, 30), xmas.end)
+        assertEquals(null, Festivities.suggestion(LocalDate.of(2026, 12, 25), listOf(xmas), emptySet()))
+        assertEquals(null, Festivities.suggestion(LocalDate.of(2026, 12, 25), emptyList(), setOf(Festivities.key(xmas))))
+        assertEquals(null, Festivities.suggestion(LocalDate.of(2026, 12, 1), emptyList(), emptySet()))
+        assertEquals("Pasqua", Festivities.suggestion(LocalDate.of(2027, 3, 22), emptyList(), emptySet())?.name)
     }
 }

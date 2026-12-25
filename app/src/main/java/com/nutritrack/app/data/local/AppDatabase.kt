@@ -23,6 +23,7 @@ import com.nutritrack.app.data.local.entity.ChoiceUsageEntity
 import com.nutritrack.app.data.local.entity.DayPlanEntity
 import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
+import com.nutritrack.app.data.local.entity.HolidayEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
 import com.nutritrack.app.data.local.entity.MenuPickEntity
@@ -56,8 +57,9 @@ import com.nutritrack.app.data.local.entity.WeightEntity
         WeekMealEntity::class,
         MenuPickEntity::class,
         ShoppingItemEntity::class,
+        HolidayEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -80,7 +82,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "nutritrack.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { instance = it }
         }

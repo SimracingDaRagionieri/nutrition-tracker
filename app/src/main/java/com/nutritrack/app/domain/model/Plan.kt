@@ -46,6 +46,9 @@ enum class ChoiceGroup {
 
     /** Abitudini che l'utente non vuole salvare come preset. */
     HABIT_DISMISSED,
+
+    /** Feste proposte e rifiutate. */
+    HOLIDAY_DISMISSED,
 }
 
 /** Quante volte è stata usata una scelta e quando l'ultima volta. */
