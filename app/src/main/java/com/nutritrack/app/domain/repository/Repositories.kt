@@ -7,6 +7,7 @@ import com.nutritrack.app.domain.model.ChoiceUsage
 import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
@@ -95,6 +96,10 @@ interface PlanRepository {
     suspend fun materializeToday()
     /** true se l'utente ha già deciso come sarà quel giorno. */
     suspend fun isDecided(date: LocalDate): Boolean
+
+    fun observeHolidays(): Flow<List<Holiday>>
+    suspend fun saveHoliday(holiday: Holiday)
+    suspend fun deleteHoliday(id: Long)
 
     fun observePicks(date: LocalDate): Flow<List<MenuPick>>
     suspend fun savePicks(picks: List<MenuPick>)

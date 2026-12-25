@@ -83,7 +83,7 @@ class ExportManager(private val context: Context, private val c: AppContainer) {
                 val m = d.consumed
                 w.write(
                     listOf(
-                        d.date.format(dateFmt), if (d.logged) "si" else "no", n(m.kcal, 0), n(d.targetKcal, 0),
+                        d.date.format(dateFmt), if (d.estimated) "festa (stima)" else if (d.logged) "si" else "no", n(m.kcal, 0), n(d.targetKcal, 0),
                         if (d.logged) d.status.label else "", n(m.protein), n(d.targetProtein), n(m.carbs), n(m.fat),
                         n(m.fiber), n(m.sugars), n(m.salt, 2), d.waterMl.toString(), d.waterTargetMl.toString(),
                         n(d.exerciseKcal, 0), d.steps?.toString() ?: "",
@@ -151,6 +151,7 @@ class ExportManager(private val context: Context, private val c: AppContainer) {
             }
             appendLine()
             appendLine("NOTE")
+            if (r.holidayDays > 0) appendLine("Le kcal medie comprendono ${r.holidayDays} giorni di festa non registrati, con kcal stimate.")
             appendLine("I valori di zuccheri e sale sono parziali: molti alimenti non li riportano.")
             appendLine("Dati inseriti dall'utente; le stime nutrizionali sono indicative.")
             appendLine("NutriTrack fornisce indicazioni generali e non sostituisce il parere del medico o del nutrizionista.")

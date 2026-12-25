@@ -9,6 +9,7 @@ import com.nutritrack.app.data.local.AppDatabase
 import com.nutritrack.app.data.local.MIGRATION_1_2
 import com.nutritrack.app.data.local.MIGRATION_2_3
 import com.nutritrack.app.data.local.MIGRATION_3_4
+import com.nutritrack.app.data.local.MIGRATION_4_5
 import com.nutritrack.app.data.local.entity.ActivityEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.WaterEntity
@@ -29,6 +30,7 @@ import com.nutritrack.app.domain.model.WeekDay
 import com.nutritrack.app.domain.model.WeekMeal
 import com.nutritrack.app.domain.model.AppSettings
 import com.nutritrack.app.domain.model.Aisle
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.UserProfile
 import com.nutritrack.app.domain.model.Sex
 import com.nutritrack.app.domain.model.ActivityLevel
@@ -53,7 +55,7 @@ class DatabaseTest {
     private val day = LocalDate.of(2026, 12, 23)
 
     private fun open() = Room.databaseBuilder(context, AppDatabase::class.java, "test.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         .allowMainThreadQueries()
         .build()
 
@@ -104,6 +106,49 @@ class DatabaseTest {
         assertEquals(EatingOut.PUB, PlanRepositoryImpl(db).mealsFor(day).single().kind)
         assertEquals(AppSettings(glassMl = 150), SettingsRepositoryImpl(db).settings())
         db.close()
+    }
+
+    @Test
+    fun updateFromVersion4KeepsWeek() = runBlocking {
+        val week = WeekDay(day.dayOfWeek, DayType.SPORT, yoga, listOf(pub()))
+        open().run {
+            PlanRepositoryImpl(this).saveWeekDay(week)
+            openHelper.writableDatabase.apply {
+                execSQL("DROP TABLE holidays")
+                version = 4
+            }
+            close()
+        }
+        val db = open()
+        val plans = PlanRepositoryImpl(db)
+        assertEquals(week, plans.observeWeek().first().single { it.day == day.dayOfWeek })
+        plans.saveHoliday(Holiday(0, "Natale", day, day.plusDays(6)))
+        assertEquals(day.plusDays(6), plans.observeHolidays().first().single().end)
+        db.close()
+    }
+
+    /** Festa già iniziata: vale anche per i giorni passati, e dopo non si recupera nulla. */
+    @Test
+    fun holidayNeedsNoLogging() = runBlocking {
+        val c = AppContainer(context, open())
+        c.foodRepository.seedMissing()
+        c.profileRepository.saveProfile(UserProfile(Sex.MALE, 38, 178.0, 85.0, null, ActivityLevel.LIGHT, Goal.LOSS, -300))
+        val now = LocalDate.now()
+        val normal = c.dailySummary(now.plusDays(3)).first()!!.targets.kcal
+        c.planRepository.saveHoliday(Holiday(0, "Natale", now.minusDays(2), now.plusDays(2)))
+        val s = c.dailySummary(now).first()!!
+        assertEquals(3000.0, s.consumed.kcal, 0.01)
+        assertTrue(c.menuBuilder.forDay(s).isEmpty())
+        val after = c.dailySummary(now.plusDays(3)).first()!!
+        assertEquals(null, after.holiday)
+        assertEquals(normal, after.targets.kcal, 0.01)
+        assertTrue(c.menuBuilder.forDay(after).isNotEmpty())
+        val r = c.periodReport(now.minusDays(6), now)!!
+        assertEquals(0, r.daysLogged)
+        assertEquals(3, r.holidayDays)
+        assertEquals(3000.0, r.avgKcal, 0.01)
+        assertEquals(0.0, r.balanceKcal(), 0.0)
+        c.database.close()
     }
 
     private fun pub(slot: MealSlot = MealSlot.DINNER) = WeekMeal(slot, EatingOut.PUB, EatingOut.PUB.macros)
@@ -171,7 +216,7 @@ class DatabaseTest {
 
     @Test
     fun shoppingListMatchesMenu() = runBlocking {
-        val c = AppContainer(context)
+        val c = AppContainer(context, open())
         c.foodRepository.seedMissing()
         c.profileRepository.saveProfile(UserProfile(Sex.MALE, 38, 178.0, 85.0, null, ActivityLevel.LIGHT, Goal.LOSS, -300))
         val from = LocalDate.now().plusDays(1)
@@ -226,7 +271,7 @@ class DatabaseTest {
     }
 
     private companion object {
-        val V4_TABLES = listOf("week_days", "week_meals", "menu_picks", "shopping_items")
+        val V4_TABLES = listOf("week_days", "week_meals", "menu_picks", "shopping_items", "holidays")
         const val V3_SETTINGS = "`id` INTEGER NOT NULL, `glassMl` INTEGER NOT NULL, `waterRemindersEnabled` INTEGER NOT NULL, " +
             "`waterIntervalMin` INTEGER NOT NULL, `waterStartHour` INTEGER NOT NULL, `waterEndHour` INTEGER NOT NULL, PRIMARY KEY(`id`)"
         const val V3_PLANS = "`epochDay` INTEGER NOT NULL, `type` TEXT NOT NULL, `sportType` TEXT, `sportIntensity` TEXT, " +

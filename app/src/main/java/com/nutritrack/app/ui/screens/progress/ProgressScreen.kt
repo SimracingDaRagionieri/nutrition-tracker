@@ -77,7 +77,11 @@ class ProgressViewModel(private val c: AppContainer) : ViewModel() {
     val profile: StateFlow<UserProfile?> = c.profileRepository.observeProfile()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val forecast: StateFlow<WeightForecast?> = combine(c.bodyRepository.observeWeights(), c.profileRepository.observeProfile()) { w, p ->
+    val forecast: StateFlow<WeightForecast?> = combine(
+        c.bodyRepository.observeWeights(), c.profileRepository.observeProfile(), c.planRepository.observeHolidays(),
+    ) { all, p, holidays ->
+        // Le pesate durante una festa (sale, orari) falserebbero la tendenza.
+        val w = all.filter { e -> holidays.none { e.date in it } }
         if (p == null || p.conditions.pregnancy.isActive) null else WeightForecaster.forecast(w, p.targetWeightKg)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -240,7 +244,7 @@ private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext:
             }
             IconButton(onClick = onNext, enabled = offset > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Settimana successiva") }
         }
-        if (r.daysLogged == 0) {
+        if (r.daysLogged + r.holidayDays == 0) {
             Text("Nessun pasto registrato in questa settimana.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SectionCard
         }
@@ -250,8 +254,11 @@ private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext:
             StatBlock(r.weightChange?.let { (if (it > 0) "+" else "") + "%.1f".format(it) } ?: "–", "Peso (kg)")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            StatBlock("${r.avgKcal.roundToInt()}", "kcal medie / ${r.avgTargetKcal.roundToInt()}")
-            StatBlock("${r.avgProtein.roundToInt()} g", "Proteine / ${r.avgTargetProtein.roundToInt()}", NutriColors.Protein)
+            StatBlock("${r.avgKcal.roundToInt()}", (if (r.holidayDays > 0) "kcal medie (stima) / " else "kcal medie / ") + "${r.avgTargetKcal.roundToInt()}")
+            StatBlock(
+                if (r.daysLogged == 0) "–" else "${r.avgProtein.roundToInt()} g",
+                if (r.daysLogged == 0) "Proteine" else "Proteine / ${r.avgTargetProtein.roundToInt()}", NutriColors.Protein,
+            )
             StatBlock("%.1f L".format(r.avgWater / 1000), "Acqua media", NutriColors.Water)
         }
         // Barra per ogni giorno: kcal assunte rispetto al target, colorata per stato.
@@ -265,17 +272,24 @@ private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext:
                 Column(Modifier.weight(1f)) {
                     LinearBar(
                         if (d.logged) (d.consumed.kcal / d.targetKcal).toFloat() else 0f,
-                        if (d.logged) statusColor(d.status) else MaterialTheme.colorScheme.outline,
+                        if (d.estimated) NutriColors.Carbs else if (d.logged) statusColor(d.status) else MaterialTheme.colorScheme.outline,
                         height = 8.dp,
                     )
                 }
                 Text(
-                    if (d.logged) "${d.consumed.kcal.roundToInt()}" else "–",
+                    if (d.logged) (if (d.estimated) "~" else "") + "${d.consumed.kcal.roundToInt()}" else "–",
                     modifier = Modifier.width(56.dp),
                     textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+        }
+        if (r.holidayDays > 0) {
+            Text(
+                (if (r.holidayDays == 1) "1 giorno di festa stimato" else "${r.holidayDays} giorni di festa stimati") + ": fuori dal budget, niente da recuperare.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NutriColors.Carbs,
+            )
         }
         val balance = r.balanceKcal()
         if (abs(balance) >= 50) {
@@ -285,8 +299,8 @@ private fun WeeklyCard(r: PeriodReport, offset: Int, onPrev: () -> Unit, onNext:
                 color = if (balance > 0) NutriColors.Surplus else NutriColors.OnTarget,
             )
         }
-        val deficitDays = r.days.count { it.logged && it.status == EnergyStatus.DEFICIT }
-        val surplusDays = r.days.count { it.logged && it.status == EnergyStatus.SURPLUS }
+        val deficitDays = r.days.count { it.logged && !it.estimated && it.status == EnergyStatus.DEFICIT }
+        val surplusDays = r.days.count { it.logged && !it.estimated && it.status == EnergyStatus.SURPLUS }
         Text(
             buildString {
                 append("Sotto target $deficitDays gg · sopra $surplusDays gg")

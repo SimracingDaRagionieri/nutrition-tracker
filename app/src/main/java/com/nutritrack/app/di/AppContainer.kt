@@ -32,9 +32,9 @@ import com.nutritrack.app.health.HealthConnectManager
 import com.nutritrack.app.notifications.ReminderScheduler
 
 /** Dependency injection manuale: un'unica istanza per processo, creata da [com.nutritrack.app.NutriApp]. */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, db: AppDatabase? = null) {
     private val appContext = context.applicationContext
-    val database: AppDatabase by lazy { AppDatabase.get(appContext) }
+    val database: AppDatabase by lazy { db ?: AppDatabase.get(appContext) }
     private val offApi by lazy { NetworkModule.openFoodFactsApi() }
 
     val profileRepository: ProfileRepository by lazy { ProfileRepositoryImpl(database) }

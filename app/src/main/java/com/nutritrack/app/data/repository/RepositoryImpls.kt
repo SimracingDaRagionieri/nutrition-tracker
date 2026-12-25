@@ -7,6 +7,7 @@ import com.nutritrack.app.data.local.entity.ActivityEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
+import com.nutritrack.app.data.local.entity.HolidayEntity
 import com.nutritrack.app.data.local.entity.MenuPickEntity
 import com.nutritrack.app.data.local.entity.RecipeEntity
 import com.nutritrack.app.data.local.entity.RecipeItemEntity
@@ -22,6 +23,7 @@ import com.nutritrack.app.domain.model.DayPlan
 import com.nutritrack.app.domain.model.DayType
 import com.nutritrack.app.domain.model.FoodItem
 import com.nutritrack.app.domain.model.HealthDaily
+import com.nutritrack.app.domain.model.Holiday
 import com.nutritrack.app.domain.model.MealEntry
 import com.nutritrack.app.domain.model.MealReminder
 import com.nutritrack.app.domain.model.MealSlot
@@ -374,6 +376,15 @@ class PlanRepositoryImpl(private val db: AppDatabase, private val today: () -> L
             today().takeIf { it.dayOfWeek == day.day }?.toEpochDay(),
         )
     }
+
+    override fun observeHolidays(): Flow<List<Holiday>> = dao.observeHolidays().map { l ->
+        l.map { Holiday(it.id, it.name, LocalDate.ofEpochDay(it.startDay), LocalDate.ofEpochDay(it.endDay), it.dailyKcal) }
+    }
+
+    override suspend fun saveHoliday(holiday: Holiday) =
+        dao.upsertHoliday(HolidayEntity(holiday.id, holiday.name, holiday.start.toEpochDay(), holiday.end.toEpochDay(), holiday.dailyKcal))
+
+    override suspend fun deleteHoliday(id: Long) = dao.deleteHoliday(id)
 
     override fun observePicks(date: LocalDate): Flow<List<MenuPick>> = dao.observePicks(date.toEpochDay()).map { l ->
         l.map { MenuPick(LocalDate.ofEpochDay(it.epochDay), it.slot, it.recipe) }

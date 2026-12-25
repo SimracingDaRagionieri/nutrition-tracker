@@ -13,6 +13,7 @@ import com.nutritrack.app.data.local.entity.ChoiceUsageEntity
 import com.nutritrack.app.data.local.entity.DayPlanEntity
 import com.nutritrack.app.data.local.entity.FoodEntity
 import com.nutritrack.app.data.local.entity.HealthDailyEntity
+import com.nutritrack.app.data.local.entity.HolidayEntity
 import com.nutritrack.app.data.local.entity.MealEntryEntity
 import com.nutritrack.app.data.local.entity.MealReminderEntity
 import com.nutritrack.app.data.local.entity.MenuPickEntity
@@ -341,6 +342,16 @@ interface PlanDao {
         upsertPlan(plan)
         if (existing.isEmpty()) insertMeals(meals)
     }
+
+    // ---- Feste ----
+    @Query("SELECT * FROM holidays ORDER BY startDay")
+    fun observeHolidays(): Flow<List<HolidayEntity>>
+
+    @Upsert
+    suspend fun upsertHoliday(h: HolidayEntity)
+
+    @Query("DELETE FROM holidays WHERE id = :id")
+    suspend fun deleteHoliday(id: Long)
 
     // ---- Ricette fissate ----
     @Query("SELECT * FROM menu_picks WHERE epochDay = :day")

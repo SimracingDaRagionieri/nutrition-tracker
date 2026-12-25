@@ -66,6 +66,8 @@ import com.nutritrack.app.ui.components.SectionCard
 import com.nutritrack.app.ui.components.StatBlock
 import com.nutritrack.app.ui.components.WeightChart
 import com.nutritrack.app.ui.screens.plan.DayPlanCard
+import com.nutritrack.app.ui.screens.plan.HolidayCard
+import com.nutritrack.app.ui.screens.plan.HolidaySuggestionCard
 import com.nutritrack.app.ui.screens.plan.MenuCard
 import com.nutritrack.app.ui.screens.plan.PresetsCard
 import com.nutritrack.app.ui.theme.NumberStyle
@@ -91,6 +93,8 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues, onWeek: ()
     val trend by vm.weightTrend.collectAsStateWithLifecycle()
     val recipes by vm.recipes.collectAsStateWithLifecycle()
     val habit by vm.habit.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val suggestion by vm.holidaySuggestion.collectAsStateWithLifecycle()
     val menu by vm.menu.collectAsStateWithLifecycle()
     val usage by vm.usage.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -118,26 +122,34 @@ fun DashboardScreen(vm: MainViewModel, contentPadding: PaddingValues, onWeek: ()
             return@LazyColumn
         }
         val isFuture = s.date.isAfter(LocalDate.now())
-        item(key = "plan_${s.date}") { DayPlanCard(s, usage, vm, onWeek) }
-        item { EnergyCard(s) }
-        menu?.takeIf { it.isNotEmpty() }?.let { m -> item { MenuCard(s, m, vm, onShopping) } }
-        if (recipes.isNotEmpty() || habit != null) {
-            item(key = "presets") { PresetsCard(s, recipes, usage, habit, vm) }
+        val holiday = s.holiday
+        if (holiday == null) {
+            suggestion?.let { h -> item(key = "holiday_hint") { HolidaySuggestionCard(h, holidays, vm) } }
+            item(key = "plan_${s.date}") { DayPlanCard(s, usage, vm, onWeek) }
+            item { EnergyCard(s) }
+            menu?.takeIf { it.isNotEmpty() }?.let { m -> item { MenuCard(s, m, vm, onShopping) } }
+            if (recipes.isNotEmpty() || habit != null) {
+                item(key = "presets") { PresetsCard(s, recipes, usage, habit, vm) }
+            }
+        } else {
+            item(key = "holiday") { HolidayCard(s, holiday, holidays, vm) }
         }
         if (s.profile.conditions.any) {
             item { ConditionsCard(s) }
         }
-        item {
-            SectionCard(title = "Macronutrienti") {
-                s.macros.forEach { MacroBarRow(it) }
+        if (holiday == null) {
+            item {
+                SectionCard(title = "Macronutrienti") {
+                    s.macros.forEach { MacroBarRow(it) }
+                }
             }
-        }
-        if (s.profile.conditions.hasDiabetes) {
-            item { CarbsPerMealCard(s) }
-        }
-        // A pasti finiti il menù sparisce: restano i piccoli ritocchi per chiudere i macro.
-        if (menu?.isEmpty() == true && !isFuture) {
-            item { GapCard(s, suggestions, onAdd = { vm.addSuggestion(it) }) }
+            if (s.profile.conditions.hasDiabetes) {
+                item { CarbsPerMealCard(s) }
+            }
+            // A pasti finiti il menù sparisce: restano i piccoli ritocchi per chiudere i macro.
+            if (menu?.isEmpty() == true && !isFuture) {
+                item { GapCard(s, suggestions, onAdd = { vm.addSuggestion(it) }) }
+            }
         }
         // Acqua, passi e peso si registrano, non si pianificano.
         if (isFuture) return@LazyColumn

@@ -109,21 +109,23 @@ object TodayWidget {
     }
 
     fun content(s: DailySummary, menu: String?, glassMl: Int, hour: Int): WidgetContent {
+        val h = s.holiday
         val rest = s.restKcal.roundToInt()
         val out = s.plannedMeals.takeIf { s.reserved.kcal >= 1 }?.joinToString(" e ") { it.name }
         fun pct(v: Double, t: Double) = if (t <= 0) 0 else (v / t * 100).roundToInt().coerceIn(0, 100)
         fun macro(l: String, v: Double, t: Double) = "$l ${v.roundToInt()}/${t.roundToInt()}" to pct(v, t)
         return WidgetContent(
-            day = "Oggi, giornata " + s.dayType.label.lowercase().let { if (it == "sport") "di sport" else it },
-            main = if (rest >= 0) "${number(rest)} kcal restano" else "${number(abs(rest))} kcal di troppo",
+            day = h?.name ?: "Oggi, giornata " + s.dayType.label.lowercase().let { if (it == "sport") "di sport" else it },
+            main = if (h != null) "Giorno di festa" else if (rest >= 0) "${number(rest)} kcal restano" else "${number(abs(rest))} kcal di troppo",
             sub = when {
+                h != null -> "Niente da registrare, conto ${number(s.consumed.kcal.roundToInt())} kcal"
                 out != null -> "Già in conto: $out"
                 s.pendingSport != null -> "${s.pendingSport.type.label} previsto: +${s.pendingSportKcal.roundToInt()} kcal"
                 else -> "${number(s.consumed.kcal.roundToInt())} di ${number(s.targets.kcal.roundToInt())} kcal"
             },
             // Anche le calorie prenotate riempiono la barra: quello che resta vuoto è davvero libero.
             kcalPercent = pct(s.consumed.kcal + s.reserved.kcal, s.targets.kcal),
-            macros = listOf(
+            macros = if (h != null) emptyList() else listOf(
                 macro("Prot", s.consumed.protein, s.targets.protein),
                 macro("Carb", s.consumed.carbs, s.targets.carbs),
                 macro("Grassi", s.consumed.fat, s.targets.fat),
@@ -184,7 +186,7 @@ object TodayWidget {
         v.setTextViewText(R.id.widget_day, content.day)
         v.setViewVisibility(R.id.widget_day, if (full) View.VISIBLE else View.GONE)
         v.setProgressBar(R.id.widget_kcal_bar, 100, content.kcalPercent, false)
-        v.setViewVisibility(R.id.widget_macros, if (full) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.widget_macros, if (full && content.macros.isNotEmpty()) View.VISIBLE else View.GONE)
         listOf(
             R.id.widget_protein_text to R.id.widget_protein_bar,
             R.id.widget_carbs_text to R.id.widget_carbs_bar,

@@ -26,6 +26,7 @@ class WaterReminderWorker(context: Context, params: WorkerParameters) : Coroutin
 
         val today = LocalDate.now()
         val summary = container.dailySummary(today).first() ?: return Result.success()
+        if (summary.holiday != null) return Result.success()
         val target = summary.targets.waterMl
         val drunk = summary.waterMl
         if (drunk >= target) return Result.success()

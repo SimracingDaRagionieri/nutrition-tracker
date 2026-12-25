@@ -30,8 +30,9 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 val today = LocalDate.now()
                 val alreadyLogged = container.diaryRepository.hasEntries(today, slot)
-                if (!alreadyLogged) {
-                    val summary = container.dailySummary(today).first()
+                val summary = if (alreadyLogged) null else container.dailySummary(today).first()
+                // In festa non si registra: niente promemoria.
+                if (!alreadyLogged && summary?.holiday == null) {
                     val remaining = summary?.restKcal?.roundToInt()
                     val planned = summary?.plannedMeals?.filter { it.slot == slot }?.joinToString(" e ") { it.name }
                     NotificationHelper.showMealReminder(context, slot, remaining, planned?.takeIf { it.isNotEmpty() })
@@ -50,8 +51,9 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 val settings = container.settingsRepository.settings()
                 val tomorrow = LocalDate.now().plusDays(1)
-                // Se domani è già stato deciso a mano non c'è niente da chiedere.
-                if (settings.eveningEnabled && !container.planRepository.isDecided(tomorrow)) {
+                val onHoliday = container.planRepository.observeHolidays().first().any { LocalDate.now() in it || tomorrow in it }
+                // In festa nessun promemoria; se domani è già stato deciso a mano non c'è niente da chiedere.
+                if (settings.eveningEnabled && !onHoliday && !container.planRepository.isDecided(tomorrow)) {
                     container.dailySummary(tomorrow).first()?.let { NotificationHelper.showEvening(context, it) }
                 }
                 container.reminderScheduler.scheduleEvening(settings)

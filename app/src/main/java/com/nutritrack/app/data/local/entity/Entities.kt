@@ -255,3 +255,13 @@ data class ShoppingItemEntity(
     val checked: Boolean,
     val custom: Boolean,
 )
+
+/** v5: periodi di festa, senza registrazione. */
+@Entity(tableName = "holidays")
+data class HolidayEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val startDay: Long,
+    val endDay: Long,
+    val dailyKcal: Int,
+)
